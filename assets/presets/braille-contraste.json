@@ -1,0 +1,59 @@
+{
+  "name": "Braille Contrastado",
+  "config": {
+    "source": {
+      "Procedural": {
+        "kind": "Noise",
+        "width": 640,
+        "height": 480,
+        "seed": 1
+      }
+    },
+    "style": "Braille",
+    "cols": 80,
+    "rows": 40,
+    "invert": false,
+    "image": {
+      "brightness": 1.2,
+      "contrast": 1.6,
+      "gamma": 0.8,
+      "threshold": null,
+      "sharpen": 0.4,
+      "saturate": 1.0,
+      "invert": false
+    },
+    "warp": {
+      "noise_amount": 0.0,
+      "wave_amount": 0.0,
+      "displacement": 0.0,
+      "lens": 0.0,
+      "swirl": 0.0,
+      "seed": 0
+    },
+    "animation": {
+      "kind": "None",
+      "duration_secs": 1.0,
+      "delay_secs": 0.0,
+      "loop_": true,
+      "fps": 30.0
+    },
+    "camera": {
+      "yaw": 0.0,
+      "pitch": 0.0,
+      "zoom": 1.0,
+      "rotation": 0.0,
+      "bobbing": 0.0,
+      "follow_mouse": false
+    },
+    "post": {
+      "crt": true,
+      "scanlines": 0.4,
+      "glow": 0.0,
+      "grain": 0.2
+    },
+    "char_set": "Standard",
+    "fg_color": [0, 255, 120],
+    "bg_color": [10, 10, 12],
+    "filter": "Triangle"
+  }
+}

@@ -1,11 +1,12 @@
 //! Public render configuration shared by core, app and export crates.
 
 use image::imageops::FilterType;
+use serde::{Deserialize, Serialize};
 
 /// Source of the render input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    /// In-memory RGB8 image.
+    /// In-memory RGB8 image (not serialized: pixel data is too large).
     Image(image::RgbImage),
     /// Path on disk (image, video frame or 3D model).
     Path(std::path::PathBuf),
@@ -14,20 +15,27 @@ pub enum Source {
 }
 
 /// Generative art style.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Style {
     #[default]
+    #[serde(rename = "Ascii")]
     Ascii,
+    #[serde(rename = "Halftone")]
     Halftone,
+    #[serde(rename = "Dither")]
     Dither,
+    #[serde(rename = "DotGridWarp")]
     DotGridWarp,
+    #[serde(rename = "Braille")]
     Braille,
+    #[serde(rename = "LineArt")]
     LineArt,
+    #[serde(rename = "DotMatrixText")]
     DotMatrixText,
 }
 
 /// Image adjustments.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImageAdjust {
     pub brightness: f32, // 0..=2, default 1
     pub contrast: f32,   // 0..=2, default 1
@@ -53,7 +61,7 @@ impl Default for ImageAdjust {
 }
 
 /// Warp / procedural distortion.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Warp {
     pub noise_amount: f32,   // 0..=1
     pub wave_amount: f32,    // 0..=1
@@ -77,7 +85,7 @@ impl Default for Warp {
 }
 
 /// Procedural source parameters.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Procedural {
     pub kind: ProceduralKind,
     pub width: u32,
@@ -85,10 +93,13 @@ pub struct Procedural {
     pub seed: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ProceduralKind {
+    #[serde(rename = "Noise")]
     Noise,
+    #[serde(rename = "Grid")]
     Grid,
+    #[serde(rename = "Circles")]
     Circles,
 }
 
@@ -104,7 +115,7 @@ impl Default for Procedural {
 }
 
 /// Animation parameters.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Animation {
     pub kind: AnimationKind,
     pub duration_secs: f32,
@@ -113,11 +124,15 @@ pub struct Animation {
     pub fps: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AnimationKind {
+    #[serde(rename = "None")]
     None,
+    #[serde(rename = "Pulse")]
     Pulse,
+    #[serde(rename = "Wave")]
     Wave,
+    #[serde(rename = "Scan")]
     Scan,
 }
 
@@ -134,7 +149,7 @@ impl Default for Animation {
 }
 
 /// 3D camera parameters.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Camera3d {
     pub yaw: f32,
     pub pitch: f32,
@@ -158,7 +173,7 @@ impl Default for Camera3d {
 }
 
 /// Post-processing effects.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PostFx {
     pub crt: bool,
     pub scanlines: f32, // 0..=1
@@ -178,8 +193,9 @@ impl Default for PostFx {
 }
 
 /// Full render configuration.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Config {
+    #[serde(skip_serializing, skip_deserializing, default = "default_source")]
     pub source: Source,
     pub style: Style,
     pub cols: u32,
@@ -193,15 +209,28 @@ pub struct Config {
     pub char_set: CharSet,
     pub fg_color: [u8; 3],
     pub bg_color: [u8; 3],
+    #[serde(skip_serializing, skip_deserializing, default = "default_filter")]
     pub filter: FilterType,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+fn default_source() -> Source {
+    Source::Procedural(Procedural::default())
+}
+
+fn default_filter() -> FilterType {
+    FilterType::Triangle
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum CharSet {
     #[default]
-    Standard,   // @%#*+=-:.
-    Dense,      // @%#*+=-:.  plus more
+    #[serde(rename = "Standard")]
+    Standard,
+    #[serde(rename = "Dense")]
+    Dense,
+    #[serde(rename = "Braille")]
     Braille,
+    #[serde(rename = "DotMatrix")]
     DotMatrix,
 }
 

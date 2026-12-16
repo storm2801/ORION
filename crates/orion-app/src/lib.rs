@@ -1,11 +1,14 @@
 //! ORION desktop application — eframe/egui studio UI.
 //! Dark editorial studio with real-time preview, worker-thread rendering,
-//! cancel tokens, slider debounce, drag & drop, and split view.
+//! cancel tokens, slider debounce, drag & drop, split view, presets, splash
+//! screen, and wired exporters (SVG / HTML / GIF / ANSI / MP4 / WebM).
 
 #![warn(clippy::all)]
 
 mod theme;
 
+use std::fs;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
@@ -13,11 +16,25 @@ use std::time::Instant;
 use crossbeam_channel::{bounded, Receiver, Sender};
 use eframe::egui;
 use image::RgbImage;
+use orion_core::three::{Model3d, render_scene};
+use orion_core::{
+    render, render_frame, CancelToken, Config, RenderOutput, Source, Style,
+};
+use orion_export::{
+    export_ansi, export_gif_scaled, export_html, export_svg_animated,
+    export_svg_static, ffmpeg_mp4, ffmpeg_webm, write_frame_pngs,
+};
+use rfd::FileDialog;
+use serde::{Deserialize, Serialize};
 
 use crate::theme::{apply_theme, ACCENT, BG, BORDER, TEXT_SEC, WHITE};
-use orion_core::{
-    render, CancelToken, Config, RenderOutput, Source, Style,
-};
+
+/// User-serializable preset: a name + a full render config.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Preset {
+    pub name: String,
+    pub config: Config,
+}
 
 /// Message from UI to the render worker.
 struct RenderJob {
@@ -68,6 +85,17 @@ pub struct OrionApp {
     status: String,
     toasts: Vec<Toast>,
     export_progress: Option<(u64, u64)>,
+    export_status: String,
+    exporting: bool,
+    export_format: String,
+
+    // --- presets ---
+    presets: Vec<Preset>,
+    preset_open: bool,
+
+    // --- splash screen ---
+    splash: bool,
+    splash_start: Instant,
 }
 
 impl OrionApp {
@@ -76,6 +104,7 @@ impl OrionApp {
         let (result_tx, result_rx) = bounded::<RenderResult>(4);
 
         let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_ui = cancel.clone();
 
         std::thread::spawn(move || {
             while let Ok(job) = job_rx.recv() {
@@ -83,7 +112,22 @@ impl OrionApp {
                 if cancel.is_cancelled() {
                     continue;
                 }
-                let output = match render(&job.config, job.t, &cancel) {
+                let output = if matches!(job.config.source, Source::Path(_)) {
+                    render_scene(&job.config, &Model3d::sphere(24), job.t, &cancel)
+                        .map(|frame| {
+                            let chars = frame.glyphs.len();
+                            let dots = frame.dots.len();
+                            RenderOutput {
+                                frame,
+                                render_ms: 0.0,
+                                chars,
+                                dots,
+                            }
+                        })
+                } else {
+                    render(&job.config, job.t, &cancel)
+                };
+                let output = match output {
                     Ok(o) => o,
                     Err(_) => continue,
                 };
@@ -96,6 +140,8 @@ impl OrionApp {
                 });
             }
         });
+
+        let presets = Self::load_presets();
 
         let mut app = Self {
             config: Config::default(),
@@ -110,7 +156,7 @@ impl OrionApp {
             drag_start_pan: egui::vec2(0.0, 0.0),
             job_tx,
             result_rx,
-            cancel,
+            cancel: cancel_ui,
             request_id: 0,
             dirty: true,
             dirty_at: Instant::now(),
@@ -119,9 +165,46 @@ impl OrionApp {
             status: "Listo. Importa una imagen o arrastra un archivo al viewport.".to_string(),
             toasts: Vec::new(),
             export_progress: None,
+            export_status: String::new(),
+            exporting: false,
+            export_format: String::new(),
+            presets,
+            preset_open: false,
+            splash: true,
+            splash_start: Instant::now(),
         };
         app.request_render();
         app
+    }
+
+    /// Directory of JSON presets: `assets/presets/` next to the repo root.
+    fn presets_dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/presets")
+    }
+
+    /// Load every `*.json` preset from `assets/presets/`.
+    fn load_presets() -> Vec<Preset> {
+        let dir = Self::presets_dir();
+        let mut out = Vec::new();
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().is_some_and(|e| e == "json") {
+                    if let Ok(data) = fs::read_to_string(&path) {
+                        if let Ok(p) = serde_json::from_str::<Preset>(&data) {
+                            let mut p = p;
+                            if p.name.is_empty() {
+                                p.name = path.file_stem().unwrap_or_default().to_string_lossy().into();
+                            }
+                            out.push(p);
+                        }
+                    }
+                }
+            }
+        }
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        out
     }
 
     /// Mark config dirty and cancel the in-flight render (debounced by caller).
@@ -180,6 +263,7 @@ impl OrionApp {
         self.source_image = Some(img.clone());
         self.source_color = Some(color);
         self.config.source = Source::Image(img);
+        self.source_path_display = path.display().to_string();
         self.status = format!("Cargado: {} ({}x{})", path.display(), w, h);
         self.push_toast(format!("Importado: {}", path.display()));
         self.set_dirty();
@@ -229,11 +313,231 @@ impl OrionApp {
             }
         }
     }
+
+    /// Splash screen: dot-matrix ORION logo on the brand background, fading in
+    /// and out over ~2 seconds, then revealing the studio.
+    fn splash(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let elapsed = self.splash_start.elapsed().as_secs_f32();
+        // fade in 0.4s, hold 1.2s, fade out 0.4s
+        let alpha = if elapsed < 0.4 {
+            elapsed / 0.4
+        } else if elapsed < 1.6 {
+            1.0
+        } else if elapsed < 2.0 {
+            (2.0 - elapsed) / 0.4
+        } else {
+            0.0
+        };
+        if alpha <= 0.0 {
+            self.splash = false;
+            self.status = "ORION listo.".to_string();
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(16));
+
+        let rect = ui.available_rect_before_wrap();
+        let painter = ui.painter();
+        painter.rect_filled(rect, 0.0, BG);
+
+        // Dot-matrix ORION logo (matches header glyph).
+        let patterns: &[&[u32; 5]] = &[
+            &[0b11110, 0b10001, 0b10001, 0b10001, 0b11110], // O
+            &[0b11110, 0b10000, 0b11110, 0b10000, 0b11110], // R
+            &[0b10001, 0b10001, 0b10001, 0b10001, 0b11111], // I
+            &[0b11110, 0b10001, 0b10001, 0b10001, 0b11110], // O
+            &[0b11110, 0b10010, 0b10100, 0b11000, 0b11111], // N
+        ];
+        let dot: f32 = 12.0;
+        let gap: f32 = 3.0;
+        let row_h = dot + gap;
+        let total_w = 5.0 * (5.0 * dot + 4.0 * gap + 20.0);
+        let total_h = 5.0 * row_h;
+        let cx = rect.center().x - total_w / 2.0;
+        let cy = rect.center().y - total_h / 2.0 - 20.0;
+
+        for (ci, pat) in patterns.iter().enumerate() {
+            let ox = cx + ci as f32 * (5.0 * dot + 4.0 * gap + 20.0);
+            for row in 0..5 {
+                let bits = pat[row];
+                for col in 0..5 {
+                    if bits & (1 << (4 - col)) != 0 {
+                        let pos = egui::pos2(ox + col as f32 * (dot + gap), cy + row as f32 * row_h);
+                        let colr = ACCENT.linear_multiply(alpha.clamp(0.0, 1.0));
+                        painter.circle_filled(pos, dot / 2.0 * alpha, colr);
+                    }
+                }
+            }
+        }
+
+        let title_color = WHITE.linear_multiply(alpha.clamp(0.0, 1.0));
+        painter.text(
+            egui::pos2(rect.center().x, cy + total_h + 40.0),
+            egui::Align2::CENTER_CENTER,
+            "ORION",
+            egui::FontId::new(40.0, egui::FontFamily::Proportional),
+            title_color,
+        );
+
+        let hint = "offline · dark editorial · generative art";
+        let hint_col = TEXT_SEC.linear_multiply(alpha.clamp(0.0, 1.0));
+        painter.text(
+            egui::pos2(rect.center().x, rect.bottom() - 40.0),
+            egui::Align2::CENTER_CENTER,
+            hint,
+            egui::FontId::new(14.0, egui::FontFamily::Monospace),
+            hint_col,
+        );
+    }
+
+    /// Export the current preview to the format chosen by the user's file
+    /// dialog selection. Animated formats (GIF / SVG-animated / MP4 / WebM)
+    /// render a short frame sequence; static formats export one frame.
+    fn export_current(&mut self, ctx: &egui::Context) {
+        let Some(out) = &self.preview else {
+            self.push_toast("No hay vista previa para exportar.");
+            return;
+        };
+        let cfg = self.config.clone();
+        let frame = out.frame.clone();
+
+        let pick = |label: &str, ext: &str| -> Option<PathBuf> {
+            FileDialog::new()
+                .add_filter(label, &[ext])
+                .set_file_name(format!("orion-export.{}", ext))
+                .save_file()
+        };
+
+        let path = match self.export_format.as_str() {
+            "svg" => pick("SVG", "svg"),
+            "svg-animated" => pick("SVG animado", "svg"),
+            "html" => pick("HTML", "html"),
+            "gif" => pick("GIF", "gif"),
+            "ansi" => pick("ANSI texto", "txt"),
+            "mp4" => pick("MP4 vídeo", "mp4"),
+            "webm" => pick("WebM vídeo", "webm"),
+            _ => return,
+        };
+
+        let Some(path) = path else { return };
+
+        let path_for_msg = path.clone();
+        let fmt = self.export_format.clone();
+        self.exporting = true;
+        self.export_status = format!("Exportando a {}…", path_for_msg.display());
+        ctx.request_repaint();
+
+        let result = (move || -> anyhow::Result<()> {
+            match fmt.as_str() {
+                "svg" => {
+                    let bytes = export_svg_static(&frame, &cfg)?;
+                    fs::write(&path, bytes)?;
+                }
+                "svg-animated" => {
+                    let frames = Self::anim_frames_static(&cfg, 24)?;
+                    let bytes = export_svg_animated(&frames, &cfg)?;
+                    fs::write(&path, bytes)?;
+                }
+                "html" => {
+                    let bytes = export_html(std::slice::from_ref(&frame), &cfg)?;
+                    fs::write(&path, bytes)?;
+                }
+                "gif" => {
+                    let frames = Self::anim_frames_static(&cfg, 24)?;
+                    let bytes = export_gif_scaled(&frames, &cfg, 8)?;
+                    fs::write(&path, bytes)?;
+                }
+                "ansi" => {
+                    let bytes = export_ansi(&frame, &cfg)?;
+                    fs::write(&path, bytes)?;
+                }
+                "mp4" | "webm" => {
+                    let frames = Self::anim_frames_static(&cfg, 72)?;
+                    let tmp = std::env::temp_dir().join("orion-export-frames");
+                    let _ = fs::remove_dir_all(&tmp);
+                    let _paths = write_frame_pngs(&frames, &cfg, &tmp)?;
+                    let fps = cfg.animation.fps.max(1.0);
+                    if fmt.as_str() == "mp4" {
+                        ffmpeg_mp4(&tmp, &path, fps)?;
+                    } else {
+                        ffmpeg_webm(&tmp, &path, fps)?;
+                    }
+                    let _ = fs::remove_dir_all(&tmp);
+                }
+                _ => anyhow::bail!("formato de exportación desconocido"),
+            }
+            Ok(())
+        })();
+
+        self.exporting = false;
+        match result {
+            Ok(()) => {
+                self.status = format!("Exportado: {}", path_for_msg.display());
+                self.push_toast(format!(
+                    "Exportado: {}",
+                    path_for_msg.file_name().unwrap_or_default().to_string_lossy()
+                ));
+            }
+            Err(e) => {
+                self.status = format!("Error al exportar: {e}");
+                self.push_toast(format!("Export falló: {e}"));
+            }
+        }
+    }
+
+    /// Render `n` frames stepping `t` through one animation cycle (static
+    /// helper so the export closure doesn't borrow `self`).
+    fn anim_frames_static(cfg: &Config, n: usize) -> anyhow::Result<Vec<orion_core::Frame>> {
+        let mut frames = Vec::with_capacity(n);
+        let model = Model3d::sphere(24);
+        let cancel = CancelToken::new();
+        for i in 0..n {
+            let t = i as f32 / n.max(1) as f32 * std::f32::consts::TAU;
+            let frame = if matches!(cfg.source, Source::Path(_)) {
+                render_scene(cfg, &model, t, &cancel)?
+            } else {
+                render_frame(cfg, t)
+            };
+            frames.push(frame);
+        }
+        Ok(frames)
+    }
+
+    fn apply_preset(&mut self, preset: &Preset) {
+        self.config = preset.config.clone();
+        self.status = format!("Preset aplicado: {}", preset.name);
+        self.push_toast(format!("Preset: {}", preset.name));
+        self.set_dirty();
+    }
+
+    fn save_current_as_preset(&mut self, name: String) {
+        let dir = Self::presets_dir();
+        let _ = fs::create_dir_all(&dir);
+        let safe = name.replace(|c: char| !c.is_alphanumeric() && c != ' ', "_");
+        let path = dir.join(format!("{safe}.json"));
+        let preset = Preset { name, config: self.config.clone() };
+        let data = serde_json::to_string_pretty(&preset).unwrap();
+        if fs::write(&path, data).is_ok() {
+            self.presets = Self::load_presets();
+            self.status = format!("Preset guardado: {}", path.display());
+            self.push_toast("Preset guardado.");
+        } else {
+            self.push_toast("No se pudo guardar el preset.");
+        }
+    }
 }
 
 impl eframe::App for OrionApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         apply_theme(ctx);
+
+        // Splash screen first.
+        if self.splash {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                self.splash(ui, ctx);
+            });
+            ctx.request_repaint();
+            return;
+        }
 
         // FPS
         let now = ctx.input(|i| i.time);
@@ -260,7 +564,7 @@ impl eframe::App for OrionApp {
 
         let top_h = 56.0;
         let bottom_h = 34.0;
-        let sidebar_w = 260.0;
+        let sidebar_w = 280.0;
 
         // ---- top bar ----
         egui::TopBottomPanel::top("top_bar")
@@ -305,10 +609,10 @@ impl OrionApp {
                 self.status = "Arrastra un archivo al viewport, o pega la ruta arriba.".to_string();
             }
             if ui.button("Presets").clicked() {
-                self.push_toast("Presets: (próximamente)");
+                self.preset_open = !self.preset_open;
             }
             if ui.button("Exportar").clicked() {
-                self.push_toast("Exportar: (próximamente)");
+                self.export_current(ui.ctx());
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -374,6 +678,9 @@ impl OrionApp {
                             self.load_path(std::path::PathBuf::from(&self.source_path_display));
                         }
                     });
+                    if self.source_image.is_some() {
+                        ui.label("Procedural desactivado mientras hay imagen.");
+                    }
                 });
 
             // 2. Style
@@ -428,6 +735,8 @@ impl OrionApp {
                 .default_open(true)
                 .show(ui, |ui| {
                     self.camera_ui(ui);
+                    ui.separator();
+                    ui.label("Nota: Path → render 3D (esfera). Imagen → estilos 2D.");
                 });
 
             // 7. Post-FX
@@ -444,10 +753,43 @@ impl OrionApp {
                     self.export_ui(ui);
                 });
 
+            // 9. Presets
+            egui::CollapsingHeader::new("9. Presets")
+                .default_open(self.preset_open)
+                .show(ui, |ui| {
+                    self.presets_ui(ui);
+                });
+
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                 ui.separator();
                 ui.label(egui::RichText::new("ORION · offline · dark editorial").size(10.0).color(TEXT_SEC));
             });
+        });
+    }
+
+    fn presets_ui(&mut self, ui: &mut egui::Ui) {
+        ui.label(format!("{} presets en assets/presets/", self.presets.len()));
+        ui.separator();
+        for preset in self.presets.clone() {
+            ui.horizontal(|ui| {
+                if ui.button(&preset.name).clicked() {
+                    self.apply_preset(&preset);
+                }
+                ui.label(egui::RichText::new("aplicar").small().color(TEXT_SEC));
+            });
+        }
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label("Guardar actual como:");
+            let mut new_name = String::new();
+            if ui.text_edit_singleline(&mut new_name).lost_focus()
+                && !new_name.trim().is_empty()
+            {
+                self.save_current_as_preset(new_name.trim().to_string());
+            }
+            if ui.button("guardar").clicked() && !new_name.trim().is_empty() {
+                self.save_current_as_preset(new_name.trim().to_string());
+            }
         });
     }
 
@@ -461,11 +803,21 @@ impl OrionApp {
         if ui.add(egui::Slider::new(&mut self.config.image.gamma, 0.1..=3.0).text("Gamma")).changed() {
             self.set_dirty();
         }
+        if ui.add(egui::Slider::new(&mut self.config.image.sharpen, 0.0..=2.0).text("Nitidez")).changed() {
+            self.set_dirty();
+        }
+        if ui.add(egui::Slider::new(&mut self.config.image.saturate, 0.0..=2.0).text("Saturación")).changed() {
+            self.set_dirty();
+        }
         if ui.checkbox(&mut self.config.image.invert, "Invertir").changed() {
             self.set_dirty();
         }
         if ui.button("Umbral: activar").clicked() {
             self.config.image.threshold = Some(0.5);
+            self.set_dirty();
+        }
+        if ui.button("Umbral: desactivar").clicked() {
+            self.config.image.threshold = None;
             self.set_dirty();
         }
     }
@@ -509,6 +861,9 @@ impl OrionApp {
         if ui.add(egui::Slider::new(&mut self.config.animation.fps, 1.0..=60.0).text("FPS")).changed() {
             changed = true;
         }
+        if ui.checkbox(&mut self.config.animation.loop_, "Bucle").changed() {
+            changed = true;
+        }
         if changed { self.set_dirty(); }
     }
 
@@ -543,12 +898,37 @@ impl OrionApp {
 
     fn export_ui(&mut self, ui: &mut egui::Ui) {
         ui.label("Formato:");
-        if ui.button("SVG animado").clicked() { self.push_toast("SVG animado: (próximamente)"); }
-        if ui.button("SVG estático").clicked() { self.push_toast("SVG estático: (próximamente)"); }
-        if ui.button("HTML interactivo").clicked() { self.push_toast("HTML: (próximamente)"); }
-        if ui.button("GIF").clicked() { self.push_toast("GIF: (próximamente)"); }
-        if ui.button("ANSI terminal").clicked() { self.push_toast("ANSI: (próximamente)"); }
-        if ui.button("MP4/WebM (ffmpeg)").clicked() { self.push_toast("MP4: (próximamente)"); }
+        if ui.button("SVG estático").clicked() {
+            self.export_format = "svg".to_string();
+            self.export_current(ui.ctx());
+        }
+        if ui.button("SVG animado").clicked() {
+            self.export_format = "svg-animated".to_string();
+            self.export_current(ui.ctx());
+        }
+        if ui.button("HTML interactivo").clicked() {
+            self.export_format = "html".to_string();
+            self.export_current(ui.ctx());
+        }
+        if ui.button("GIF").clicked() {
+            self.export_format = "gif".to_string();
+            self.export_current(ui.ctx());
+        }
+        if ui.button("ANSI terminal").clicked() {
+            self.export_format = "ansi".to_string();
+            self.export_current(ui.ctx());
+        }
+        if ui.button("MP4 (ffmpeg)").clicked() {
+            self.export_format = "mp4".to_string();
+            self.export_current(ui.ctx());
+        }
+        if ui.button("WebM (ffmpeg)").clicked() {
+            self.export_format = "webm".to_string();
+            self.export_current(ui.ctx());
+        }
+        if !self.export_status.is_empty() {
+            ui.label(egui::RichText::new(&self.export_status).color(ACCENT).small());
+        }
         if let Some((done, total)) = self.export_progress {
             ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(format!("{} / {}", done, total)));
         }
@@ -662,7 +1042,7 @@ impl OrionApp {
             let center = rect.center();
             let body = egui::FontId::new(13.0, egui::FontFamily::Proportional);
             painter.text(center, egui::Align2::CENTER_CENTER,
-                "Arrastra una imagen/vídeo aquí\no usa Importar",
+                "Arrastra una imagen aquí\no usa Importar",
                 body, TEXT_SEC);
         }
     }
@@ -673,6 +1053,9 @@ impl OrionApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 for toast in self.toasts.iter() {
                     ui.label(egui::RichText::new(&toast.text).color(ACCENT).small());
+                }
+                if self.exporting {
+                    ui.label(egui::RichText::new("exportando…").color(ACCENT).small());
                 }
             });
         });

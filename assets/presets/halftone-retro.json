@@ -1,0 +1,59 @@
+{
+  "name": "Halftone Retro",
+  "config": {
+    "source": {
+      "Procedural": {
+        "kind": "Circles",
+        "width": 640,
+        "height": 480,
+        "seed": 3
+      }
+    },
+    "style": "Halftone",
+    "cols": 100,
+    "rows": 50,
+    "invert": false,
+    "image": {
+      "brightness": 1.1,
+      "contrast": 1.4,
+      "gamma": 0.9,
+      "threshold": null,
+      "sharpen": 0.0,
+      "saturate": 1.0,
+      "invert": false
+    },
+    "warp": {
+      "noise_amount": 0.05,
+      "wave_amount": 0.15,
+      "displacement": 0.0,
+      "lens": 0.0,
+      "swirl": 0.0,
+      "seed": 7
+    },
+    "animation": {
+      "kind": "None",
+      "duration_secs": 1.0,
+      "delay_secs": 0.0,
+      "loop_": true,
+      "fps": 30.0
+    },
+    "camera": {
+      "yaw": 0.0,
+      "pitch": 0.0,
+      "zoom": 1.0,
+      "rotation": 0.0,
+      "bobbing": 0.0,
+      "follow_mouse": false
+    },
+    "post": {
+      "crt": false,
+      "scanlines": 0.3,
+      "glow": 0.0,
+      "grain": 0.1
+    },
+    "char_set": "Standard",
+    "fg_color": [154, 212, 255],
+    "bg_color": [10, 10, 12],
+    "filter": "Triangle"
+  }
+}

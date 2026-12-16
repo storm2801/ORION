@@ -1,0 +1,59 @@
+{
+  "name": "Dot-Grid Warp Hipnótico",
+  "config": {
+    "source": {
+      "Procedural": {
+        "kind": "Circles",
+        "width": 640,
+        "height": 480,
+        "seed": 3
+      }
+    },
+    "style": "DotGridWarp",
+    "cols": 90,
+    "rows": 45,
+    "invert": false,
+    "image": {
+      "brightness": 1.0,
+      "contrast": 1.3,
+      "gamma": 1.0,
+      "threshold": null,
+      "sharpen": 0.0,
+      "saturate": 1.0,
+      "invert": false
+    },
+    "warp": {
+      "noise_amount": 0.06,
+      "wave_amount": 0.45,
+      "displacement": 0.0,
+      "lens": 0.30,
+      "swirl": 0.60,
+      "seed": 7
+    },
+    "animation": {
+      "kind": "Wave",
+      "duration_secs": 4.0,
+      "delay_secs": 0.0,
+      "loop_": true,
+      "fps": 30.0
+    },
+    "camera": {
+      "yaw": 0.0,
+      "pitch": 0.0,
+      "zoom": 1.0,
+      "rotation": 0.0,
+      "bobbing": 0.0,
+      "follow_mouse": false
+    },
+    "post": {
+      "crt": false,
+      "scanlines": 0.0,
+      "glow": 0.2,
+      "grain": 0.05
+    },
+    "char_set": "Standard",
+    "fg_color": [154, 212, 255],
+    "bg_color": [10, 10, 12],
+    "filter": "Triangle"
+  }
+}
