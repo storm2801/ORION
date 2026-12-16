@@ -1,0 +1,10 @@
+[package]
+name = "orion-export"
+version = "0.1.0"
+edition = "2021"
+description = "ORION exporters — SVG, HTML/JS, GIF, ANSI, ffmpeg MP4/WebM wrapper."
+license = "MIT"
+
+[dependencies]
+anyhow = "1.0"
+orion-core = { path = "../orion-core" }

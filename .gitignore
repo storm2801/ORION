@@ -1,0 +1,6 @@
+/target
+**/*.rs.bak
+*.log
+.DS_Store
+*.env
+target/
