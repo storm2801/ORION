@@ -2608,6 +2608,7 @@ dependencies = [
  "crossbeam-channel",
  "eframe",
  "egui",
+ "image",
  "orion-core",
 ]
 

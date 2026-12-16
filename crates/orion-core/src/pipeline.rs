@@ -19,6 +19,10 @@ impl CancelToken {
             inner: std::sync::Arc::new(AtomicBool::new(false)),
         }
     }
+    /// Wrap an existing `Arc<AtomicBool>` so UI and worker share cancel state.
+    pub fn from_arc(inner: std::sync::Arc<AtomicBool>) -> Self {
+        Self { inner }
+    }
     pub fn cancel(&self) { self.inner.store(true, Ordering::SeqCst); }
     pub fn is_cancelled(&self) -> bool { self.inner.load(Ordering::SeqCst) }
 }
