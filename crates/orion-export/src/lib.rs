@@ -27,10 +27,14 @@ pub fn frame_to_rgb(frame: &Frame, fg: [u8; 3], bg: [u8; 3], cell_px: u32) -> Rg
         let y0 = (cy as i32).saturating_sub(s / 2).max(0) as u32;
         for dy in 0..s as u32 {
             let yy = y0 + dy;
-            if yy >= h { continue; }
+            if yy >= h {
+                continue;
+            }
             for dx in 0..s as u32 {
                 let xx = x0 + dx;
-                if xx >= w { continue; }
+                if xx >= w {
+                    continue;
+                }
                 img.put_pixel(xx, yy, image::Rgb(color));
             }
         }
@@ -47,9 +51,13 @@ pub fn frame_to_rgb(frame: &Frame, fg: [u8; 3], bg: [u8; 3], cell_px: u32) -> Rg
         let ccx = cx;
         let ccy = cy;
         for yy in y0..=y1 {
-            if yy >= h { continue; }
+            if yy >= h {
+                continue;
+            }
             for xx in x0..=x1 {
-                if xx >= w { continue; }
+                if xx >= w {
+                    continue;
+                }
                 let dx = xx as f32 - ccx;
                 let dy = yy as f32 - ccy;
                 if dx * dx + dy * dy <= r2 {
@@ -203,16 +211,25 @@ pub fn export_html(frames: &[Frame], cfg: &Config) -> Result<Vec<u8>> {
 
     let mut frames_json = String::from("[");
     for (i, frame) in frames.iter().enumerate() {
-        if i > 0 { frames_json.push(','); }
+        if i > 0 {
+            frames_json.push(',');
+        }
         frames_json.push_str("{\"dots\":[");
         for (j, d) in frame.dots.iter().enumerate() {
-            if j > 0 { frames_json.push(','); }
+            if j > 0 {
+                frames_json.push(',');
+            }
             frames_json.push_str(&format!("{{x:{},y:{},r:{},l:{}}}", d.x, d.y, d.r, d.level));
         }
         frames_json.push_str("],\"glyphs\":[");
         for (j, g) in frame.glyphs.iter().enumerate() {
-            if j > 0 { frames_json.push(','); }
-            frames_json.push_str(&format!("{{x:{},y:{},ch:{:?},l:{}}}", g.x, g.y, g.ch, g.level));
+            if j > 0 {
+                frames_json.push(',');
+            }
+            frames_json.push_str(&format!(
+                "{{x:{},y:{},ch:{:?},l:{}}}",
+                g.x, g.y, g.ch, g.level
+            ));
         }
         frames_json.push_str("]}");
     }
@@ -353,7 +370,7 @@ pub fn export_gif_scaled(frames: &[Frame], cfg: &Config, cell_px: u32) -> Result
     out.push(0b1111_0101);
     out.push(0); // background color index
     out.push(0); // pixel aspect ratio
-    // Global Color Table
+                 // Global Color Table
     for &c in &palette {
         out.extend_from_slice(&c);
     }
@@ -364,7 +381,9 @@ pub fn export_gif_scaled(frames: &[Frame], cfg: &Config, cell_px: u32) -> Result
     out.extend_from_slice(&[0x03, 0x01, 0x00, 0x00, 0x00]);
 
     // Per-frame delay in hundredths of a second, derived from the animation fps.
-    let delay = (100.0 / cfg.animation.fps.max(1.0)).round().clamp(1.0, 65535.0) as u16;
+    let delay = (100.0 / cfg.animation.fps.max(1.0))
+        .round()
+        .clamp(1.0, 65535.0) as u16;
 
     for raster in rasters.iter() {
         // Graphic Control Extension: disposal "do not dispose", fixed delay.
@@ -436,8 +455,7 @@ fn lzw_encode(data: &[u8], min_code_size: u8) -> Vec<u8> {
     // `2^width - 1`.
     macro_rules! emit {
         ($code:expr) => {{
-            let width = (32u32
-                .saturating_sub(((next_code - 1) as u32).leading_zeros()) as usize)
+            let width = (32u32.saturating_sub(((next_code - 1) as u32).leading_zeros()) as usize)
                 .max(min_code_size as usize + 1)
                 .min(12);
             bit_acc |= ($code as u32) << bit_count;
@@ -541,7 +559,9 @@ pub fn write_frame_pngs(frames: &[Frame], cfg: &Config, dir: &Path) -> Result<Ve
         let img = frame_to_rgb(f, cfg.fg_color, cfg.bg_color, cell);
         let path = dir.join(format!("frame_{:04}.png", i));
         let dyn_img = image::DynamicImage::ImageRgb8(img);
-        dyn_img.save(&path).with_context(|| format!("write {:?}", path))?;
+        dyn_img
+            .save(&path)
+            .with_context(|| format!("write {:?}", path))?;
         paths.push(path);
     }
     Ok(paths)
@@ -553,9 +573,22 @@ mod tests {
 
     fn frame() -> Frame {
         Frame {
-            cols: 8, rows: 8, cell_w: 1.0, cell_h: 1.0,
-            glyphs: vec![orion_core::Glyph { ch: '#', x: 1.0, y: 1.0, level: 1.0 }],
-            dots: vec![orion_core::Dot { x: 4.0, y: 4.0, r: 1.0, level: 1.0 }],
+            cols: 8,
+            rows: 8,
+            cell_w: 1.0,
+            cell_h: 1.0,
+            glyphs: vec![orion_core::Glyph {
+                ch: '#',
+                x: 1.0,
+                y: 1.0,
+                level: 1.0,
+            }],
+            dots: vec![orion_core::Dot {
+                x: 4.0,
+                y: 4.0,
+                r: 1.0,
+                level: 1.0,
+            }],
         }
     }
 
@@ -563,10 +596,16 @@ mod tests {
         Config {
             source: orion_core::Source::Procedural(orion_core::config::Procedural {
                 kind: orion_core::config::ProceduralKind::Noise,
-                width: 64, height: 64, seed: 1,
+                width: 64,
+                height: 64,
+                seed: 1,
             }),
-            style: Default::default(), cols: 8, rows: 8, invert: false,
-            image: Default::default(), warp: Default::default(),
+            style: Default::default(),
+            cols: 8,
+            rows: 8,
+            invert: false,
+            image: Default::default(),
+            warp: Default::default(),
             animation: Default::default(),
             camera: Default::default(),
             post: Default::default(),
@@ -637,9 +676,22 @@ mod tests {
     #[test]
     fn frame_to_rgb_scales_cell_coordinates() {
         let f = Frame {
-            cols: 4, rows: 4, cell_w: 1.0, cell_h: 1.0,
-            glyphs: vec![orion_core::Glyph { ch: '#', x: 2.0, y: 2.0, level: 1.0 }],
-            dots: vec![orion_core::Dot { x: 1.0, y: 1.0, r: 0.5, level: 1.0 }],
+            cols: 4,
+            rows: 4,
+            cell_w: 1.0,
+            cell_h: 1.0,
+            glyphs: vec![orion_core::Glyph {
+                ch: '#',
+                x: 2.0,
+                y: 2.0,
+                level: 1.0,
+            }],
+            dots: vec![orion_core::Dot {
+                x: 1.0,
+                y: 1.0,
+                r: 0.5,
+                level: 1.0,
+            }],
         };
         let img = frame_to_rgb(&f, [255, 255, 255], [0, 0, 0], 4);
         assert_eq!((img.width(), img.height()), (16, 16));
@@ -668,7 +720,10 @@ mod tests {
         let after_gct = 6 + 7 + 64 * 3;
         let gct_size_field = gif[10] & 0b0000_0111;
         assert_eq!(gct_size_field, 5, "GCT must declare 64 entries");
-        assert_eq!(gif[after_gct], 0x21, "application extension follows the GCT");
+        assert_eq!(
+            gif[after_gct], 0x21,
+            "application extension follows the GCT"
+        );
         let start = after_gct
             + gif[after_gct..]
                 .iter()

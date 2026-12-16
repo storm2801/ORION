@@ -23,9 +23,7 @@ use orion_core::config::{
     Style, Warp,
 };
 use orion_core::{hash2, render_frame};
-use orion_export::{
-    export_gif_scaled, export_svg_animated, export_svg_static,
-};
+use orion_export::{export_gif_scaled, export_svg_animated, export_svg_static};
 
 /// Logical grid of the demo renders.
 const COLS: u32 = 48;

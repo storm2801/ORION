@@ -37,12 +37,12 @@ pub enum Style {
 /// Image adjustments.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImageAdjust {
-    pub brightness: f32, // 0..=2, default 1
-    pub contrast: f32,   // 0..=2, default 1
-    pub gamma: f32,      // 0.1..=3, default 1
+    pub brightness: f32,        // 0..=2, default 1
+    pub contrast: f32,          // 0..=2, default 1
+    pub gamma: f32,             // 0.1..=3, default 1
     pub threshold: Option<f32>, // None = disabled
-    pub sharpen: f32,    // 0..=2, default 0
-    pub saturate: f32,   // 0..=2, default 1
+    pub sharpen: f32,           // 0..=2, default 0
+    pub saturate: f32,          // 0..=2, default 1
     pub invert: bool,
 }
 
@@ -63,11 +63,11 @@ impl Default for ImageAdjust {
 /// Warp / procedural distortion.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Warp {
-    pub noise_amount: f32,   // 0..=1
-    pub wave_amount: f32,    // 0..=1
-    pub displacement: f32,   // 0..=1
-    pub lens: f32,           // 0..=1
-    pub swirl: f32,          // 0..=1
+    pub noise_amount: f32, // 0..=1
+    pub wave_amount: f32,  // 0..=1
+    pub displacement: f32, // 0..=1
+    pub lens: f32,         // 0..=1
+    pub swirl: f32,        // 0..=1
     pub seed: u64,
 }
 

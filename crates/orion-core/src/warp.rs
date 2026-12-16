@@ -16,14 +16,7 @@ pub fn hash2(x: u32, y: u32, seed: u64) -> f32 {
 
 /// Warp displacement field for a grid point `(cx, cy)` of a `cols x rows` grid.
 /// Returns offset `(dx, dy)` in grid-cell units.
-pub fn warp_offset(
-    cx: u32,
-    cy: u32,
-    cols: u32,
-    rows: u32,
-    t: f32,
-    warp: &Warp,
-) -> (f32, f32) {
+pub fn warp_offset(cx: u32, cy: u32, cols: u32, rows: u32, t: f32, warp: &Warp) -> (f32, f32) {
     let nx = cx as f32 / cols as f32;
     let ny = cy as f32 / rows as f32;
     let mut dx = 0.0f32;
@@ -31,7 +24,11 @@ pub fn warp_offset(
 
     if warp.noise_amount > 0.0 {
         let h = hash2(cx, cy, warp.seed);
-        let h2 = hash2(cy.wrapping_add(1), cx.wrapping_add(1), warp.seed.wrapping_add(1));
+        let h2 = hash2(
+            cy.wrapping_add(1),
+            cx.wrapping_add(1),
+            warp.seed.wrapping_add(1),
+        );
         dx += (h * 2.0 - 1.0) * warp.noise_amount * 0.5;
         dy += (h2 * 2.0 - 1.0) * warp.noise_amount * 0.5;
     }

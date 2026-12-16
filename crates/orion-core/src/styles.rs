@@ -72,28 +72,26 @@ fn cell_luma(luma: &[f32], w: u32, h: u32, cx: u32, cy: u32, cols: u32, rows: u3
             n += 1;
         }
     }
-    if n == 0 { 0.0 } else { acc / n as f32 }
+    if n == 0 {
+        0.0
+    } else {
+        acc / n as f32
+    }
 }
 
 /// Sobel edge magnitude at (x,y).
 fn sobel(luma: &[f32], w: u32, h: u32, x: u32, y: u32) -> f32 {
-    let gx = [
-        [-1, 0, 1],
-        [-2, 0, 2],
-        [-1, 0, 1],
-    ];
-    let gy = [
-        [-1, -2, -1],
-        [0, 0, 0],
-        [1, 2, 1],
-    ];
+    let gx = [[-1, 0, 1], [-2, 0, 2], [-1, 0, 1]];
+    let gy = [[-1, -2, -1], [0, 0, 0], [1, 2, 1]];
     let mut mx = 0.0f32;
     let mut my = 0.0f32;
     for dy in 0..3 {
         for dx in 0..3 {
             let nx = x as i32 + dx as i32 - 1;
             let ny = y as i32 + dy as i32 - 1;
-            if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 { continue; }
+            if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
+                continue;
+            }
             let v = luma[(ny as u32 * w + nx as u32) as usize];
             mx += v * gx[dy][dx] as f32;
             my += v * gy[dy][dx] as f32;
@@ -138,16 +136,20 @@ fn source_luma(cfg: &Config) -> (u32, u32, Vec<f32>) {
             for y in 0..h {
                 for x in 0..w {
                     let v = match p.kind {
-                        crate::config::ProceduralKind::Noise => {
-                            hash2(x, y, p.seed)
-                        }
+                        crate::config::ProceduralKind::Noise => hash2(x, y, p.seed),
                         crate::config::ProceduralKind::Grid => {
-                            if (x % 16) < 2 || (y % 16) < 2 { 0.2 } else { 0.9 }
+                            if (x % 16) < 2 || (y % 16) < 2 {
+                                0.2
+                            } else {
+                                0.9
+                            }
                         }
                         crate::config::ProceduralKind::Circles => {
                             let cx = w as f32 * 0.5;
                             let cy = h as f32 * 0.5;
-                            let d = ((x as f32 - cx) * (x as f32 - cx) + (y as f32 - cy) * (y as f32 - cy)).sqrt();
+                            let d = ((x as f32 - cx) * (x as f32 - cx)
+                                + (y as f32 - cy) * (y as f32 - cy))
+                                .sqrt();
                             (1.0 - (d / (w as f32).max(h as f32))).clamp(0.0, 1.0)
                         }
                     };
@@ -158,7 +160,8 @@ fn source_luma(cfg: &Config) -> (u32, u32, Vec<f32>) {
         }
         crate::config::Source::Path(_) => {
             // Path sources are resolved by the app; fall back to procedural.
-            let w = 64u32; let h = 64u32;
+            let w = 64u32;
+            let h = 64u32;
             let luma: Vec<f32> = (0..(w * h)).map(|_| 0.5).collect();
             (w, h, luma)
         }
@@ -190,7 +193,14 @@ fn ascii_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Frame {
             });
         }
     }
-    Frame { cols, rows, cell_w, cell_h, glyphs, dots: Vec::new() }
+    Frame {
+        cols,
+        rows,
+        cell_w,
+        cell_h,
+        glyphs,
+        dots: Vec::new(),
+    }
 }
 
 /// Maximum dot radius in cell units (radius 0.5 fills one cell edge to edge).
@@ -219,7 +229,14 @@ fn halftone_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Frame 
             }
         }
     }
-    Frame { cols, rows, cell_w, cell_h, glyphs: Vec::new(), dots }
+    Frame {
+        cols,
+        rows,
+        cell_w,
+        cell_h,
+        glyphs: Vec::new(),
+        dots,
+    }
 }
 
 fn dither_frame(cfg: &Config, bin: &[f32], w: u32, h: u32, _t: f32) -> Frame {
@@ -232,10 +249,22 @@ fn dither_frame(cfg: &Config, bin: &[f32], w: u32, h: u32, _t: f32) -> Frame {
         for cx in 0..cols {
             let lvl = cell_luma(bin, w, h, cx, cy, cols, rows);
             let ch = if lvl >= 0.5 { '#' } else { '.' };
-            glyphs.push(Glyph { ch, x: cx as f32 + 0.5, y: cy as f32 + 0.5, level: lvl });
+            glyphs.push(Glyph {
+                ch,
+                x: cx as f32 + 0.5,
+                y: cy as f32 + 0.5,
+                level: lvl,
+            });
         }
     }
-    Frame { cols, rows, cell_w, cell_h, glyphs, dots: Vec::new() }
+    Frame {
+        cols,
+        rows,
+        cell_w,
+        cell_h,
+        glyphs,
+        dots: Vec::new(),
+    }
 }
 
 fn dot_grid_warp_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, t: f32) -> Frame {
@@ -273,7 +302,8 @@ fn dot_grid_warp_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, t: f32) -> Fr
 
 fn braille_frame(_cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Frame {
     // Braille cell = 2 source columns x 4 source rows.
-    let bw = 2u32; let bh = 4u32;
+    let bw = 2u32;
+    let bh = 4u32;
     let cols = (w / bw).max(1);
     let rows = (h / bh).max(1);
     let cell_w = bw as f32;
@@ -309,7 +339,14 @@ fn braille_frame(_cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Frame 
             });
         }
     }
-    Frame { cols, rows, cell_w, cell_h, glyphs, dots: Vec::new() }
+    Frame {
+        cols,
+        rows,
+        cell_w,
+        cell_h,
+        glyphs,
+        dots: Vec::new(),
+    }
 }
 
 fn line_art_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Frame {
@@ -326,10 +363,22 @@ fn line_art_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Frame 
             let mag = sobel(luma, w, h, sx, sy);
             let ch = if mag > threshold { '#' } else { '.' };
             let level = mag.clamp(0.0, 1.0);
-            glyphs.push(Glyph { ch, x: cx as f32 + 0.5, y: cy as f32 + 0.5, level });
+            glyphs.push(Glyph {
+                ch,
+                x: cx as f32 + 0.5,
+                y: cy as f32 + 0.5,
+                level,
+            });
         }
     }
-    Frame { cols, rows, cell_w, cell_h, glyphs, dots: Vec::new() }
+    Frame {
+        cols,
+        rows,
+        cell_w,
+        cell_h,
+        glyphs,
+        dots: Vec::new(),
+    }
 }
 
 fn dot_matrix_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Frame {
@@ -352,7 +401,14 @@ fn dot_matrix_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Fram
             }
         }
     }
-    Frame { cols, rows, cell_w, cell_h, glyphs: Vec::new(), dots }
+    Frame {
+        cols,
+        rows,
+        cell_w,
+        cell_h,
+        glyphs: Vec::new(),
+        dots,
+    }
 }
 
 #[cfg(test)]

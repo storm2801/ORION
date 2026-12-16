@@ -23,8 +23,12 @@ impl CancelToken {
     pub fn from_arc(inner: std::sync::Arc<AtomicBool>) -> Self {
         Self { inner }
     }
-    pub fn cancel(&self) { self.inner.store(true, Ordering::SeqCst); }
-    pub fn is_cancelled(&self) -> bool { self.inner.load(Ordering::SeqCst) }
+    pub fn cancel(&self) {
+        self.inner.store(true, Ordering::SeqCst);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.inner.load(Ordering::SeqCst)
+    }
 }
 
 /// Result of a single render pass.
@@ -60,16 +64,30 @@ pub fn render(cfg: &Config, t: f32, cancel: &CancelToken) -> Result<RenderOutput
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Animation, Camera3d, ImageAdjust, PostFx, Procedural, ProceduralKind, Source, Warp};
+    use crate::config::{
+        Animation, Camera3d, ImageAdjust, PostFx, Procedural, ProceduralKind, Source, Warp,
+    };
 
     fn cfg() -> Config {
         Config {
-            source: Source::Procedural(Procedural { kind: ProceduralKind::Noise, width: 64, height: 64, seed: 1 }),
+            source: Source::Procedural(Procedural {
+                kind: ProceduralKind::Noise,
+                width: 64,
+                height: 64,
+                seed: 1,
+            }),
             style: Default::default(),
-            cols: 8, rows: 8, invert: false,
-            image: ImageAdjust::default(), warp: Warp::default(),
-            animation: Animation::default(), camera: Camera3d::default(), post: PostFx::default(),
-            char_set: Default::default(), fg_color: [0x9A, 0xD4, 0xFF], bg_color: [0x0A, 0x0A, 0x0C],
+            cols: 8,
+            rows: 8,
+            invert: false,
+            image: ImageAdjust::default(),
+            warp: Warp::default(),
+            animation: Animation::default(),
+            camera: Camera3d::default(),
+            post: PostFx::default(),
+            char_set: Default::default(),
+            fg_color: [0x9A, 0xD4, 0xFF],
+            bg_color: [0x0A, 0x0A, 0x0C],
             filter: image::imageops::FilterType::Triangle,
         }
     }

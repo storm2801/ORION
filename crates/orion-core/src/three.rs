@@ -7,16 +7,48 @@ use crate::styles::{render_frame, Frame};
 
 /// A 3D vertex.
 #[derive(Debug, Clone, Copy)]
-pub struct Vec3 { pub x: f32, pub y: f32, pub z: f32 }
+pub struct Vec3 {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
 
 #[allow(clippy::should_implement_trait)]
 impl Vec3 {
-    pub fn new(x: f32, y: f32, z: f32) -> Self { Self { x, y, z } }
-    pub fn zero() -> Self { Self { x: 0.0, y: 0.0, z: 0.0 } }
-    pub fn add(self, o: Self) -> Self { Self { x: self.x + o.x, y: self.y + o.y, z: self.z + o.z } }
-    pub fn sub(self, o: Self) -> Self { Self { x: self.x - o.x, y: self.y - o.y, z: self.z - o.z } }
-    pub fn mul(self, s: f32) -> Self { Self { x: self.x * s, y: self.y * s, z: self.z * s } }
-    pub fn dot(self, o: Self) -> f32 { self.x * o.x + self.y * o.y + self.z * o.z }
+    pub fn new(x: f32, y: f32, z: f32) -> Self {
+        Self { x, y, z }
+    }
+    pub fn zero() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        }
+    }
+    pub fn add(self, o: Self) -> Self {
+        Self {
+            x: self.x + o.x,
+            y: self.y + o.y,
+            z: self.z + o.z,
+        }
+    }
+    pub fn sub(self, o: Self) -> Self {
+        Self {
+            x: self.x - o.x,
+            y: self.y - o.y,
+            z: self.z - o.z,
+        }
+    }
+    pub fn mul(self, s: f32) -> Self {
+        Self {
+            x: self.x * s,
+            y: self.y * s,
+            z: self.z * s,
+        }
+    }
+    pub fn dot(self, o: Self) -> f32 {
+        self.x * o.x + self.y * o.y + self.z * o.z
+    }
     pub fn cross(self, o: Self) -> Self {
         Self {
             x: self.y * o.z - self.z * o.y,
@@ -24,8 +56,17 @@ impl Vec3 {
             z: self.x * o.y - self.y * o.x,
         }
     }
-    pub fn norm(self) -> f32 { self.dot(self).sqrt() }
-    pub fn normalized(self) -> Self { let n = self.norm(); if n > 0.0 { self.mul(1.0 / n) } else { Self::zero() } }
+    pub fn norm(self) -> f32 {
+        self.dot(self).sqrt()
+    }
+    pub fn normalized(self) -> Self {
+        let n = self.norm();
+        if n > 0.0 {
+            self.mul(1.0 / n)
+        } else {
+            Self::zero()
+        }
+    }
 }
 
 /// A 4x4 column-major matrix.
@@ -36,38 +77,51 @@ pub struct Mat4(pub [[f32; 4]; 4]);
 impl Mat4 {
     pub fn identity() -> Self {
         let mut m = [[0.0; 4]; 4];
-        m[0][0] = 1.0; m[1][1] = 1.0; m[2][2] = 1.0; m[3][3] = 1.0;
+        m[0][0] = 1.0;
+        m[1][1] = 1.0;
+        m[2][2] = 1.0;
+        m[3][3] = 1.0;
         Self(m)
     }
     pub fn translate(x: f32, y: f32, z: f32) -> Self {
         let mut m = Self::identity();
-        m.0[0][3] = x; m.0[1][3] = y; m.0[2][3] = z;
+        m.0[0][3] = x;
+        m.0[1][3] = y;
+        m.0[2][3] = z;
         m
     }
     pub fn rotate_x(a: f32) -> Self {
         let (s, c) = a.sin_cos();
         let mut m = Self::identity();
-        m.0[1][1] = c; m.0[1][2] = -s;
-        m.0[2][1] = s; m.0[2][2] = c;
+        m.0[1][1] = c;
+        m.0[1][2] = -s;
+        m.0[2][1] = s;
+        m.0[2][2] = c;
         m
     }
     pub fn rotate_y(a: f32) -> Self {
         let (s, c) = a.sin_cos();
         let mut m = Self::identity();
-        m.0[0][0] = c; m.0[0][2] = s;
-        m.0[2][0] = -s; m.0[2][2] = c;
+        m.0[0][0] = c;
+        m.0[0][2] = s;
+        m.0[2][0] = -s;
+        m.0[2][2] = c;
         m
     }
     pub fn rotate_z(a: f32) -> Self {
         let (s, c) = a.sin_cos();
         let mut m = Self::identity();
-        m.0[0][0] = c; m.0[0][1] = -s;
-        m.0[1][0] = s; m.0[1][1] = c;
+        m.0[0][0] = c;
+        m.0[0][1] = -s;
+        m.0[1][0] = s;
+        m.0[1][1] = c;
         m
     }
     pub fn scale(s: f32) -> Self {
         let mut m = Self::identity();
-        m.0[0][0] = s; m.0[1][1] = s; m.0[2][2] = s;
+        m.0[0][0] = s;
+        m.0[1][1] = s;
+        m.0[2][2] = s;
         m
     }
     pub fn mul(self, o: Self) -> Self {
@@ -81,7 +135,9 @@ impl Mat4 {
     }
     pub fn project_point(self, p: Vec3) -> Option<Vec3> {
         let w = p.x * self.0[0][3] + p.y * self.0[1][3] + p.z * self.0[2][3] + self.0[3][3];
-        if w.abs() < 1e-6 { return None; }
+        if w.abs() < 1e-6 {
+            return None;
+        }
         let x = (p.x * self.0[0][0] + p.y * self.0[1][0] + p.z * self.0[2][0] + self.0[3][0]) / w;
         let y = (p.x * self.0[0][1] + p.y * self.0[1][1] + p.z * self.0[2][1] + self.0[3][1]) / w;
         let z = (p.x * self.0[0][2] + p.y * self.0[1][2] + p.z * self.0[2][2] + self.0[3][2]) / w;
@@ -90,7 +146,10 @@ impl Mat4 {
 }
 
 /// A simple parametric 3D model (torus knot-ish surface) sampled into points.
-pub struct Model3d { pub points: Vec<Vec3>, pub normals: Vec<Vec3> }
+pub struct Model3d {
+    pub points: Vec<Vec3>,
+    pub normals: Vec<Vec3>,
+}
 
 impl Model3d {
     pub fn sphere(res: u32) -> Self {
@@ -148,15 +207,32 @@ pub fn render_3d(cfg: &Config, model: &Model3d, t: f32) -> Frame {
         let gy = ((1.0 - (y + 1.0) * 0.5) * rows as f32).clamp(0.0, rows as f32 - 1.0);
         let depth = (z + 3.0).clamp(0.0, 1.0);
         let r = (0.6 + depth * 0.6) * 0.5;
-        dots.push(Dot { x: gx, y: gy, r, level: depth });
+        dots.push(Dot {
+            x: gx,
+            y: gy,
+            r,
+            level: depth,
+        });
     }
-    Frame { cols, rows, cell_w, cell_h, glyphs: Vec::new(), dots }
+    Frame {
+        cols,
+        rows,
+        cell_w,
+        cell_h,
+        glyphs: Vec::new(),
+        dots,
+    }
 }
 
 use crate::styles::Dot;
 
 /// Render source according to config; if 3D model requested, use render_3d.
-pub fn render_scene(cfg: &Config, model: &Model3d, t: f32, cancel: &crate::CancelToken) -> Result<Frame> {
+pub fn render_scene(
+    cfg: &Config,
+    model: &Model3d,
+    t: f32,
+    cancel: &crate::CancelToken,
+) -> Result<Frame> {
     if cancel.is_cancelled() {
         return Err(crate::error::OrionError::Cancelled);
     }
@@ -174,15 +250,30 @@ pub fn render_scene(cfg: &Config, model: &Model3d, t: f32, cancel: &crate::Cance
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Camera3d, ImageAdjust, PostFx, Animation, Warp, Source, Procedural, ProceduralKind};
+    use crate::config::{
+        Animation, Camera3d, ImageAdjust, PostFx, Procedural, ProceduralKind, Source, Warp,
+    };
 
     fn cfg() -> Config {
         Config {
-            source: Source::Procedural(Procedural { kind: ProceduralKind::Noise, width: 64, height: 64, seed: 1 }),
-            style: Default::default(), cols: 8, rows: 8, invert: false,
-            image: ImageAdjust::default(), warp: Warp::default(),
-            animation: Animation::default(), camera: Camera3d::default(), post: PostFx::default(),
-            char_set: Default::default(), fg_color: [0x9A, 0xD4, 0xFF], bg_color: [0x0A, 0x0A, 0x0C],
+            source: Source::Procedural(Procedural {
+                kind: ProceduralKind::Noise,
+                width: 64,
+                height: 64,
+                seed: 1,
+            }),
+            style: Default::default(),
+            cols: 8,
+            rows: 8,
+            invert: false,
+            image: ImageAdjust::default(),
+            warp: Warp::default(),
+            animation: Animation::default(),
+            camera: Camera3d::default(),
+            post: PostFx::default(),
+            char_set: Default::default(),
+            fg_color: [0x9A, 0xD4, 0xFF],
+            bg_color: [0x0A, 0x0A, 0x0C],
             filter: image::imageops::FilterType::Triangle,
         }
     }

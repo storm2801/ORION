@@ -17,9 +17,12 @@ pub mod styles;
 pub mod three;
 pub mod warp;
 
-pub use config::{Animation, Camera3d, CharSet, Config, ImageAdjust, PostFx, Procedural, ProceduralKind, Source, Style, Warp};
+pub use config::{
+    Animation, Camera3d, CharSet, Config, ImageAdjust, PostFx, Procedural, ProceduralKind, Source,
+    Style, Warp,
+};
 pub use error::{OrionError, Result};
-pub use pipeline::{CancelToken, RenderOutput, render};
-pub use styles::{Dot, Frame, Glyph, render_frame};
-pub use three::{Mat4, Model3d, Vec3, project, render_3d, render_scene};
+pub use pipeline::{render, CancelToken, RenderOutput};
+pub use styles::{render_frame, Dot, Frame, Glyph};
+pub use three::{project, render_3d, render_scene, Mat4, Model3d, Vec3};
 pub use warp::{hash2, warp_offset};

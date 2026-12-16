@@ -13,10 +13,7 @@ pub enum Dither {
 }
 
 /// 4x2 Bayer threshold matrix (scaled 0..255).
-const BAYER: [[u8; 4]; 2] = [
-    [0, 192, 48, 240],
-    [128, 64, 176, 112],
-];
+const BAYER: [[u8; 4]; 2] = [[0, 192, 48, 240], [128, 64, 176, 112]];
 
 /// Apply dithering to luma in [0,1], returning binary [0,1] values.
 pub fn dither(luma: &[f32], w: u32, h: u32, kind: Dither, seed: u64) -> Result<Vec<f32>> {
@@ -40,10 +37,18 @@ fn floyd_steinberg(luma: &[f32], w: u32, h: u32) -> Result<Vec<f32>> {
             out[i] = new;
             let e = old - new;
             // distribute: right 7/16, bottom-left 3/16, bottom 5/16, bottom-right 1/16
-            if x + 1 < w as i32 { err[idx(x + 1, y)] += e * 7.0 / 16.0; }
-            if x > 0 && y + 1 < h as i32 { err[idx(x - 1, y + 1)] += e * 3.0 / 16.0; }
-            if y + 1 < h as i32 { err[idx(x, y + 1)] += e * 5.0 / 16.0; }
-            if x + 1 < w as i32 && y + 1 < h as i32 { err[idx(x + 1, y + 1)] += e * 1.0 / 16.0; }
+            if x + 1 < w as i32 {
+                err[idx(x + 1, y)] += e * 7.0 / 16.0;
+            }
+            if x > 0 && y + 1 < h as i32 {
+                err[idx(x - 1, y + 1)] += e * 3.0 / 16.0;
+            }
+            if y + 1 < h as i32 {
+                err[idx(x, y + 1)] += e * 5.0 / 16.0;
+            }
+            if x + 1 < w as i32 && y + 1 < h as i32 {
+                err[idx(x + 1, y + 1)] += e * 1.0 / 16.0;
+            }
         }
     }
     Ok(out)
@@ -79,7 +84,9 @@ struct SimpleRng(u32);
 impl SimpleRng {
     fn new(seed: u64) -> Self {
         let mut s = seed as u32;
-        if s == 0 { s = 0x9E37_79B9; }
+        if s == 0 {
+            s = 0x9E37_79B9;
+        }
         Self(s)
     }
     fn next(&mut self) -> u32 {
@@ -91,7 +98,9 @@ impl SimpleRng {
         x
     }
 }
-fn simple_rng(seed: u64) -> SimpleRng { SimpleRng::new(seed) }
+fn simple_rng(seed: u64) -> SimpleRng {
+    SimpleRng::new(seed)
+}
 
 #[cfg(test)]
 mod tests {
@@ -109,14 +118,18 @@ mod tests {
         let luma: Vec<f32> = vec![0.0, 1.0, 0.0, 1.0];
         let out = dither(&luma, 4, 1, Dither::FloydSteinberg, 0).unwrap();
         assert_eq!(out.len(), 4);
-        for &v in &out { assert!(v == 0.0 || v == 1.0); }
+        for &v in &out {
+            assert!(v == 0.0 || v == 1.0);
+        }
     }
 
     #[test]
     fn bayer_binary() {
         let luma: Vec<f32> = vec![0.0, 1.0];
         let out = ordered_bayer(&luma, 2, 1);
-        for &v in &out { assert!(v == 0.0 || v == 1.0); }
+        for &v in &out {
+            assert!(v == 0.0 || v == 1.0);
+        }
     }
 
     #[test]
@@ -130,7 +143,12 @@ mod tests {
     #[test]
     fn all_dithers_len() {
         let luma: Vec<f32> = vec![0.5; 64];
-        for kind in [Dither::None, Dither::FloydSteinberg, Dither::OrderedBayer, Dither::Random] {
+        for kind in [
+            Dither::None,
+            Dither::FloydSteinberg,
+            Dither::OrderedBayer,
+            Dither::Random,
+        ] {
             let out = dither(&luma, 8, 8, kind, 7).unwrap();
             assert_eq!(out.len(), 64);
         }

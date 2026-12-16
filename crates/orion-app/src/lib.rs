@@ -16,13 +16,11 @@ use std::time::Instant;
 use crossbeam_channel::{bounded, Receiver, Sender};
 use eframe::egui;
 use image::RgbImage;
-use orion_core::three::{Model3d, render_scene};
-use orion_core::{
-    render, render_frame, CancelToken, Config, RenderOutput, Source, Style,
-};
+use orion_core::three::{render_scene, Model3d};
+use orion_core::{render, render_frame, CancelToken, Config, RenderOutput, Source, Style};
 use orion_export::{
-    export_ansi, export_gif_scaled, export_html, export_svg_animated,
-    export_svg_static, ffmpeg_mp4, ffmpeg_webm, write_frame_pngs,
+    export_ansi, export_gif_scaled, export_html, export_svg_animated, export_svg_static,
+    ffmpeg_mp4, ffmpeg_webm, write_frame_pngs,
 };
 use rfd::FileDialog;
 use serde::{Deserialize, Serialize};
@@ -113,17 +111,16 @@ impl OrionApp {
                     continue;
                 }
                 let output = if matches!(job.config.source, Source::Path(_)) {
-                    render_scene(&job.config, &Model3d::sphere(24), job.t, &cancel)
-                        .map(|frame| {
-                            let chars = frame.glyphs.len();
-                            let dots = frame.dots.len();
-                            RenderOutput {
-                                frame,
-                                render_ms: 0.0,
-                                chars,
-                                dots,
-                            }
-                        })
+                    render_scene(&job.config, &Model3d::sphere(24), job.t, &cancel).map(|frame| {
+                        let chars = frame.glyphs.len();
+                        let dots = frame.dots.len();
+                        RenderOutput {
+                            frame,
+                            render_ms: 0.0,
+                            chars,
+                            dots,
+                        }
+                    })
                 } else {
                     render(&job.config, job.t, &cancel)
                 };
@@ -134,10 +131,7 @@ impl OrionApp {
                 if cancel.is_cancelled() {
                     continue;
                 }
-                let _ = result_tx.send(RenderResult {
-                    id: job.id,
-                    output,
-                });
+                let _ = result_tx.send(RenderResult { id: job.id, output });
             }
         });
 
@@ -179,8 +173,7 @@ impl OrionApp {
 
     /// Directory of JSON presets: `assets/presets/` next to the repo root.
     fn presets_dir() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../assets/presets")
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/presets")
     }
 
     /// Load every `*.json` preset from `assets/presets/`.
@@ -195,7 +188,11 @@ impl OrionApp {
                         if let Ok(p) = serde_json::from_str::<Preset>(&data) {
                             let mut p = p;
                             if p.name.is_empty() {
-                                p.name = path.file_stem().unwrap_or_default().to_string_lossy().into();
+                                p.name = path
+                                    .file_stem()
+                                    .unwrap_or_default()
+                                    .to_string_lossy()
+                                    .into();
                             }
                             out.push(p);
                         }
@@ -222,7 +219,12 @@ impl OrionApp {
         let config = self.config.clone();
         let t = 0.0f32;
         let cancel = self.cancel.clone();
-        let _ = self.job_tx.send(RenderJob { id, config, t, cancel });
+        let _ = self.job_tx.send(RenderJob {
+            id,
+            config,
+            t,
+            cancel,
+        });
         self.dirty = false;
     }
 
@@ -246,6 +248,16 @@ impl OrionApp {
             text: text.into(),
             expires_at: Instant::now() + std::time::Duration::from_secs(4),
         });
+    }
+
+    /// Open a file dialog and load the chosen image as the source.
+    fn pick_and_load(&mut self) {
+        if let Some(path) = FileDialog::new()
+            .add_filter("Imágenes", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+            .pick_file()
+        {
+            self.load_path(path);
+        }
     }
 
     /// Load an image file into the app as the source.
@@ -276,7 +288,12 @@ impl OrionApp {
     }
 
     /// Paint the source image as colored blocks on `rect` (no texture management).
-    fn paint_source_blocks(&self, painter: &egui::Painter, rect: egui::Rect, color: &egui::ColorImage) {
+    fn paint_source_blocks(
+        &self,
+        painter: &egui::Painter,
+        rect: egui::Rect,
+        color: &egui::ColorImage,
+    ) {
         let cols = 40u32;
         let rows = 30u32;
         let sw = color.width() as f32;
@@ -291,17 +308,23 @@ impl OrionApp {
                 let y1 = ((cy + 1) as f32 / rows as f32 * sh).ceil() as usize;
                 let x1 = x1.max(x0 + 1).min(color.width());
                 let y1 = y1.max(y0 + 1).min(color.height());
-                let mut r = 0u32; let mut g = 0u32; let mut b = 0u32; let mut n = 0u32;
+                let mut r = 0u32;
+                let mut g = 0u32;
+                let mut b = 0u32;
+                let mut n = 0u32;
                 for yy in y0..y1 {
                     for xx in x0..x1 {
                         let p = color.pixels[yy * color.width() + xx];
-                        r += p[0] as u32; g += p[1] as u32; b += p[2] as u32; n += 1;
+                        r += p[0] as u32;
+                        g += p[1] as u32;
+                        b += p[2] as u32;
+                        n += 1;
                     }
                 }
-                if n == 0 { continue; }
-                let col = egui::Color32::from_rgb(
-                    (r / n) as u8, (g / n) as u8, (b / n) as u8,
-                );
+                if n == 0 {
+                    continue;
+                }
+                let col = egui::Color32::from_rgb((r / n) as u8, (g / n) as u8, (b / n) as u8);
                 painter.rect_filled(
                     egui::Rect::from_min_max(
                         rect.min + egui::vec2(cx as f32 * cw, cy as f32 * ch),
@@ -361,7 +384,8 @@ impl OrionApp {
                 let bits = pat[row];
                 for col in 0..5 {
                     if bits & (1 << (4 - col)) != 0 {
-                        let pos = egui::pos2(ox + col as f32 * (dot + gap), cy + row as f32 * row_h);
+                        let pos =
+                            egui::pos2(ox + col as f32 * (dot + gap), cy + row as f32 * row_h);
                         let colr = ACCENT.linear_multiply(alpha.clamp(0.0, 1.0));
                         painter.circle_filled(pos, dot / 2.0 * alpha, colr);
                     }
@@ -474,7 +498,10 @@ impl OrionApp {
                 self.status = format!("Exportado: {}", path_for_msg.display());
                 self.push_toast(format!(
                     "Exportado: {}",
-                    path_for_msg.file_name().unwrap_or_default().to_string_lossy()
+                    path_for_msg
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
                 ));
             }
             Err(e) => {
@@ -514,7 +541,10 @@ impl OrionApp {
         let _ = fs::create_dir_all(&dir);
         let safe = name.replace(|c: char| !c.is_alphanumeric() && c != ' ', "_");
         let path = dir.join(format!("{safe}.json"));
-        let preset = Preset { name, config: self.config.clone() };
+        let preset = Preset {
+            name,
+            config: self.config.clone(),
+        };
         let data = serde_json::to_string_pretty(&preset).unwrap();
         if fs::write(&path, data).is_ok() {
             self.presets = Self::load_presets();
@@ -562,6 +592,24 @@ impl eframe::App for OrionApp {
             }
         }
 
+        // keyboard shortcuts: Cmd+O import, Cmd+E export, Cmd+P presets
+        let (short_import, short_export, short_presets) = ctx.input(|i| {
+            (
+                i.modifiers.command && i.key_pressed(egui::Key::O),
+                i.modifiers.command && i.key_pressed(egui::Key::E),
+                i.modifiers.command && i.key_pressed(egui::Key::P),
+            )
+        });
+        if short_import {
+            self.pick_and_load();
+        }
+        if short_export {
+            self.export_current(ctx);
+        }
+        if short_presets {
+            self.preset_open = !self.preset_open;
+        }
+
         let top_h = 56.0;
         let bottom_h = 34.0;
         let sidebar_w = 280.0;
@@ -606,7 +654,7 @@ impl OrionApp {
 
             ui.style_mut().spacing.button_padding = egui::vec2(10.0, 6.0);
             if ui.button("Importar").clicked() {
-                self.status = "Arrastra un archivo al viewport, o pega la ruta arriba.".to_string();
+                self.pick_and_load();
             }
             if ui.button("Presets").clicked() {
                 self.preset_open = !self.preset_open;
@@ -617,7 +665,11 @@ impl OrionApp {
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(format!("{:.0} FPS", self.fps));
-                let ms = if self.fps > 0.0 { 1000.0 / self.fps } else { 0.0 };
+                let ms = if self.fps > 0.0 {
+                    1000.0 / self.fps
+                } else {
+                    0.0
+                };
                 ui.label(format!("{:.1} ms/frame", ms));
                 ui.separator();
                 ui.label(egui::RichText::new("ORION").color(WHITE).strong());
@@ -656,7 +708,12 @@ impl OrionApp {
             egui::pos2(x, y),
             egui::vec2(total_w, 5.0 * row_h),
         ));
-        ui.label(egui::RichText::new("ORION").color(WHITE).strong().size(18.0));
+        ui.label(
+            egui::RichText::new("ORION")
+                .color(WHITE)
+                .strong()
+                .size(18.0),
+        );
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
@@ -672,9 +729,7 @@ impl OrionApp {
                     ui.horizontal(|ui| {
                         ui.label("Ruta:");
                         ui.text_edit_singleline(&mut self.source_path_display);
-                        if ui.button("Abrir").clicked()
-                            && !self.source_path_display.is_empty()
-                        {
+                        if ui.button("Abrir").clicked() && !self.source_path_display.is_empty() {
                             self.load_path(std::path::PathBuf::from(&self.source_path_display));
                         }
                     });
@@ -692,19 +747,41 @@ impl OrionApp {
                         .selected_text(style_text)
                         .show_ui(ui, |ui| {
                             ui.set_min_width(120.0);
-                            ui.selectable_value(&mut self.config.style, Style::Ascii, "Classic ASCII");
-                            ui.selectable_value(&mut self.config.style, Style::Halftone, "Halftone");
+                            ui.selectable_value(
+                                &mut self.config.style,
+                                Style::Ascii,
+                                "Classic ASCII",
+                            );
+                            ui.selectable_value(
+                                &mut self.config.style,
+                                Style::Halftone,
+                                "Halftone",
+                            );
                             ui.selectable_value(&mut self.config.style, Style::Dither, "Dither");
-                            ui.selectable_value(&mut self.config.style, Style::DotGridWarp, "Dot-Grid Warp");
+                            ui.selectable_value(
+                                &mut self.config.style,
+                                Style::DotGridWarp,
+                                "Dot-Grid Warp",
+                            );
                             ui.selectable_value(&mut self.config.style, Style::Braille, "Braille");
                             ui.selectable_value(&mut self.config.style, Style::LineArt, "Line Art");
-                            ui.selectable_value(&mut self.config.style, Style::DotMatrixText, "Dot-Matrix Text");
+                            ui.selectable_value(
+                                &mut self.config.style,
+                                Style::DotMatrixText,
+                                "Dot-Matrix Text",
+                            );
                         });
                     ui.label("Grid:");
-                    if ui.add(egui::Slider::new(&mut self.config.cols, 10..=200).text("cols")).changed() {
+                    if ui
+                        .add(egui::Slider::new(&mut self.config.cols, 10..=200).text("cols"))
+                        .changed()
+                    {
                         self.set_dirty();
                     }
-                    if ui.add(egui::Slider::new(&mut self.config.rows, 10..=120).text("rows")).changed() {
+                    if ui
+                        .add(egui::Slider::new(&mut self.config.rows, 10..=120).text("rows"))
+                        .changed()
+                    {
                         self.set_dirty();
                     }
                 });
@@ -762,7 +839,11 @@ impl OrionApp {
 
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                 ui.separator();
-                ui.label(egui::RichText::new("ORION · offline · dark editorial").size(10.0).color(TEXT_SEC));
+                ui.label(
+                    egui::RichText::new("ORION · offline · dark editorial")
+                        .size(10.0)
+                        .color(TEXT_SEC),
+                );
             });
         });
     }
@@ -782,9 +863,7 @@ impl OrionApp {
         ui.horizontal(|ui| {
             ui.label("Guardar actual como:");
             let mut new_name = String::new();
-            if ui.text_edit_singleline(&mut new_name).lost_focus()
-                && !new_name.trim().is_empty()
-            {
+            if ui.text_edit_singleline(&mut new_name).lost_focus() && !new_name.trim().is_empty() {
                 self.save_current_as_preset(new_name.trim().to_string());
             }
             if ui.button("guardar").clicked() && !new_name.trim().is_empty() {
@@ -794,22 +873,40 @@ impl OrionApp {
     }
 
     fn image_adjusts(&mut self, ui: &mut egui::Ui) {
-        if ui.add(egui::Slider::new(&mut self.config.image.brightness, 0.0..=2.0).text("Brillo")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.image.brightness, 0.0..=2.0).text("Brillo"))
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.add(egui::Slider::new(&mut self.config.image.contrast, 0.0..=2.0).text("Contraste")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.image.contrast, 0.0..=2.0).text("Contraste"))
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.add(egui::Slider::new(&mut self.config.image.gamma, 0.1..=3.0).text("Gamma")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.image.gamma, 0.1..=3.0).text("Gamma"))
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.add(egui::Slider::new(&mut self.config.image.sharpen, 0.0..=2.0).text("Nitidez")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.image.sharpen, 0.0..=2.0).text("Nitidez"))
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.add(egui::Slider::new(&mut self.config.image.saturate, 0.0..=2.0).text("Saturación")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.image.saturate, 0.0..=2.0).text("Saturación"))
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.checkbox(&mut self.config.image.invert, "Invertir").changed() {
+        if ui
+            .checkbox(&mut self.config.image.invert, "Invertir")
+            .changed()
+        {
             self.set_dirty();
         }
         if ui.button("Umbral: activar").clicked() {
@@ -823,19 +920,37 @@ impl OrionApp {
     }
 
     fn warp_ui(&mut self, ui: &mut egui::Ui) {
-        if ui.add(egui::Slider::new(&mut self.config.warp.noise_amount, 0.0..=1.0).text("Ruido")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.warp.noise_amount, 0.0..=1.0).text("Ruido"))
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.add(egui::Slider::new(&mut self.config.warp.wave_amount, 0.0..=1.0).text("Ondas")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.warp.wave_amount, 0.0..=1.0).text("Ondas"))
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.add(egui::Slider::new(&mut self.config.warp.displacement, 0.0..=1.0).text("Desplazamiento")).changed() {
+        if ui
+            .add(
+                egui::Slider::new(&mut self.config.warp.displacement, 0.0..=1.0)
+                    .text("Desplazamiento"),
+            )
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.add(egui::Slider::new(&mut self.config.warp.lens, 0.0..=1.0).text("Lente")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.warp.lens, 0.0..=1.0).text("Lente"))
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.add(egui::Slider::new(&mut self.config.warp.swirl, 0.0..=1.0).text("Swirl")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.warp.swirl, 0.0..=1.0).text("Swirl"))
+            .changed()
+        {
             self.set_dirty();
         }
         if ui.button("Semilla aleatoria").clicked() {
@@ -850,50 +965,121 @@ impl OrionApp {
         egui::ComboBox::from_label("Tipo")
             .selected_text(kind_text)
             .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.config.animation.kind, orion_core::config::AnimationKind::None, "Ninguna");
-                ui.selectable_value(&mut self.config.animation.kind, orion_core::config::AnimationKind::Pulse, "Pulso");
-                ui.selectable_value(&mut self.config.animation.kind, orion_core::config::AnimationKind::Wave, "Onda");
-                ui.selectable_value(&mut self.config.animation.kind, orion_core::config::AnimationKind::Scan, "Escanéo");
+                ui.selectable_value(
+                    &mut self.config.animation.kind,
+                    orion_core::config::AnimationKind::None,
+                    "Ninguna",
+                );
+                ui.selectable_value(
+                    &mut self.config.animation.kind,
+                    orion_core::config::AnimationKind::Pulse,
+                    "Pulso",
+                );
+                ui.selectable_value(
+                    &mut self.config.animation.kind,
+                    orion_core::config::AnimationKind::Wave,
+                    "Onda",
+                );
+                ui.selectable_value(
+                    &mut self.config.animation.kind,
+                    orion_core::config::AnimationKind::Scan,
+                    "Escanéo",
+                );
             });
-        if ui.add(egui::Slider::new(&mut self.config.animation.duration_secs, 0.1..=10.0).text("Duración (s)")).changed() {
+        if ui
+            .add(
+                egui::Slider::new(&mut self.config.animation.duration_secs, 0.1..=10.0)
+                    .text("Duración (s)"),
+            )
+            .changed()
+        {
             changed = true;
         }
-        if ui.add(egui::Slider::new(&mut self.config.animation.fps, 1.0..=60.0).text("FPS")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.animation.fps, 1.0..=60.0).text("FPS"))
+            .changed()
+        {
             changed = true;
         }
-        if ui.checkbox(&mut self.config.animation.loop_, "Bucle").changed() {
+        if ui
+            .checkbox(&mut self.config.animation.loop_, "Bucle")
+            .changed()
+        {
             changed = true;
         }
-        if changed { self.set_dirty(); }
+        if changed {
+            self.set_dirty();
+        }
     }
 
     fn camera_ui(&mut self, ui: &mut egui::Ui) {
         let pi = std::f32::consts::PI;
-        if ui.add(egui::Slider::new(&mut self.config.camera.yaw, -pi..=pi).text("Yaw")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.camera.yaw, -pi..=pi).text("Yaw"))
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.add(egui::Slider::new(&mut self.config.camera.pitch, -std::f32::consts::FRAC_PI_2..=std::f32::consts::FRAC_PI_2).text("Pitch")).changed() {
+        if ui
+            .add(
+                egui::Slider::new(
+                    &mut self.config.camera.pitch,
+                    -std::f32::consts::FRAC_PI_2..=std::f32::consts::FRAC_PI_2,
+                )
+                .text("Pitch"),
+            )
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.add(egui::Slider::new(&mut self.config.camera.zoom, 0.1..=4.0).text("Zoom")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.camera.zoom, 0.1..=4.0).text("Zoom"))
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.add(egui::Slider::new(&mut self.config.camera.rotation, -pi..=pi).text("Rotación")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.camera.rotation, -pi..=pi).text("Rotación"))
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.add(egui::Slider::new(&mut self.config.camera.bobbing, 0.0..=1.0).text("Bobbing")).changed() {
+        if ui
+            .add(egui::Slider::new(&mut self.config.camera.bobbing, 0.0..=1.0).text("Bobbing"))
+            .changed()
+        {
             self.set_dirty();
         }
-        if ui.checkbox(&mut self.config.camera.follow_mouse, "Seguir ratón").changed() {
+        if ui
+            .checkbox(&mut self.config.camera.follow_mouse, "Seguir ratón")
+            .changed()
+        {
             self.set_dirty();
         }
     }
 
     fn post_ui(&mut self, ui: &mut egui::Ui) {
-        if ui.checkbox(&mut self.config.post.crt, "CRT").changed() { self.set_dirty(); }
-        if ui.add(egui::Slider::new(&mut self.config.post.scanlines, 0.0..=1.0).text("Scanlines")).changed() { self.set_dirty(); }
-        if ui.add(egui::Slider::new(&mut self.config.post.glow, 0.0..=1.0).text("Glow")).changed() { self.set_dirty(); }
-        if ui.add(egui::Slider::new(&mut self.config.post.grain, 0.0..=1.0).text("Grano")).changed() { self.set_dirty(); }
+        if ui.checkbox(&mut self.config.post.crt, "CRT").changed() {
+            self.set_dirty();
+        }
+        if ui
+            .add(egui::Slider::new(&mut self.config.post.scanlines, 0.0..=1.0).text("Scanlines"))
+            .changed()
+        {
+            self.set_dirty();
+        }
+        if ui
+            .add(egui::Slider::new(&mut self.config.post.glow, 0.0..=1.0).text("Glow"))
+            .changed()
+        {
+            self.set_dirty();
+        }
+        if ui
+            .add(egui::Slider::new(&mut self.config.post.grain, 0.0..=1.0).text("Grano"))
+            .changed()
+        {
+            self.set_dirty();
+        }
     }
 
     fn export_ui(&mut self, ui: &mut egui::Ui) {
@@ -927,17 +1113,28 @@ impl OrionApp {
             self.export_current(ui.ctx());
         }
         if !self.export_status.is_empty() {
-            ui.label(egui::RichText::new(&self.export_status).color(ACCENT).small());
+            ui.label(
+                egui::RichText::new(&self.export_status)
+                    .color(ACCENT)
+                    .small(),
+            );
         }
         if let Some((done, total)) = self.export_progress {
-            ui.add(egui::ProgressBar::new(done as f32 / total.max(1) as f32).text(format!("{} / {}", done, total)));
+            ui.add(
+                egui::ProgressBar::new(done as f32 / total.max(1) as f32)
+                    .text(format!("{} / {}", done, total)),
+            );
         }
     }
 
     /// Viewport: zoom/pan, split view, drag & drop, preview paint + overlay.
     fn viewport(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let rect = ui.available_rect_before_wrap();
-        let response = ui.interact(rect, ui.id().with("viewport"), egui::Sense::click_and_drag());
+        let response = ui.interact(
+            rect,
+            ui.id().with("viewport"),
+            egui::Sense::click_and_drag(),
+        );
 
         if response.drag_started() {
             self.drag_start = Some(response.hover_pos().unwrap_or(rect.center()));
@@ -1041,9 +1238,13 @@ impl OrionApp {
         if self.source_image.is_none() && self.preview.is_none() {
             let center = rect.center();
             let body = egui::FontId::new(13.0, egui::FontFamily::Proportional);
-            painter.text(center, egui::Align2::CENTER_CENTER,
+            painter.text(
+                center,
+                egui::Align2::CENTER_CENTER,
                 "Arrastra una imagen aquí\no usa Importar",
-                body, TEXT_SEC);
+                body,
+                TEXT_SEC,
+            );
         }
     }
 
@@ -1057,6 +1258,11 @@ impl OrionApp {
                 if self.exporting {
                     ui.label(egui::RichText::new("exportando…").color(ACCENT).small());
                 }
+                ui.label(
+                    egui::RichText::new(concat!("ORION v", env!("CARGO_PKG_VERSION")))
+                        .color(TEXT_SEC)
+                        .small(),
+                );
             });
         });
     }
@@ -1064,7 +1270,8 @@ impl OrionApp {
 
 /// Tiny xorshift64 for random seeds.
 fn fastrand_u64() -> u64 {
-    static SEED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x9E37_79B9_7F4A_7C15);
+    static SEED: std::sync::atomic::AtomicU64 =
+        std::sync::atomic::AtomicU64::new(0x9E37_79B9_7F4A_7C15);
     let mut s = SEED.fetch_add(1, Ordering::Relaxed);
     s ^= s << 13;
     s ^= s >> 7;

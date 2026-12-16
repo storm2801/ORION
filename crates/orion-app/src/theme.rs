@@ -34,9 +34,21 @@ pub fn apply_theme(ctx: &egui::Context) {
     style.spacing.menu_margin = egui::Margin::same(8.0);
     style.spacing.indent = 20.0;
 
-    style.text_styles.get_mut(&egui::TextStyle::Heading).unwrap().size = 22.0;
-    style.text_styles.get_mut(&egui::TextStyle::Body).unwrap().size = 13.0;
-    style.text_styles.get_mut(&egui::TextStyle::Small).unwrap().size = 11.0;
+    style
+        .text_styles
+        .get_mut(&egui::TextStyle::Heading)
+        .unwrap()
+        .size = 22.0;
+    style
+        .text_styles
+        .get_mut(&egui::TextStyle::Body)
+        .unwrap()
+        .size = 13.0;
+    style
+        .text_styles
+        .get_mut(&egui::TextStyle::Small)
+        .unwrap()
+        .size = 11.0;
     if let Some(f) = style.text_styles.get_mut(&egui::TextStyle::Monospace) {
         f.size = 12.0;
         f.family = egui::FontFamily::Monospace;

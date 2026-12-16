@@ -1,13 +1,11 @@
 //! Image loading, grayscale conversion and per-pixel adjustments.
 
-use crate::error::Result;
 use crate::config::ImageAdjust;
+use crate::error::Result;
 
 /// Load an image from a path into RGB8.
 pub fn load_image(path: &std::path::Path) -> Result<image::RgbImage> {
-    let img = image::ImageReader::open(path)?
-        .decode()?
-        .into_rgb8();
+    let img = image::ImageReader::open(path)?.decode()?.into_rgb8();
     Ok(img)
 }
 
@@ -95,7 +93,8 @@ mod tests {
 
     #[test]
     fn luma_range_and_len() {
-        let w = 64u32; let h = 64u32;
+        let w = 64u32;
+        let h = 64u32;
         let img = image::RgbImage::from_pixel(w, h, image::Rgb([255, 128, 0]));
         let luma = to_luma(&img);
         assert_eq!(luma.len(), (w * h) as usize);
@@ -106,9 +105,15 @@ mod tests {
 
     #[test]
     fn adjust_clamped() {
-        let w = 8u32; let h = 8u32;
+        let w = 8u32;
+        let h = 8u32;
         let luma: Vec<f32> = vec![0.5; (w * h) as usize];
-        let adj = ImageAdjust { brightness: 2.0, contrast: 2.0, gamma: 0.5, ..Default::default() };
+        let adj = ImageAdjust {
+            brightness: 2.0,
+            contrast: 2.0,
+            gamma: 0.5,
+            ..Default::default()
+        };
         let out = adjust_luma(&luma, w, h, &adj);
         assert_eq!(out.len(), luma.len());
         for &v in &out {
@@ -119,7 +124,10 @@ mod tests {
     #[test]
     fn threshold_binary() {
         let luma: Vec<f32> = vec![0.2, 0.8];
-        let adj = ImageAdjust { threshold: Some(0.5), ..Default::default() };
+        let adj = ImageAdjust {
+            threshold: Some(0.5),
+            ..Default::default()
+        };
         let out = adjust_luma(&luma, 2, 1, &adj);
         assert_eq!(out, vec![0.0, 1.0]);
     }
@@ -127,7 +135,10 @@ mod tests {
     #[test]
     fn invert_works() {
         let luma: Vec<f32> = vec![0.0, 1.0];
-        let adj = ImageAdjust { invert: true, ..Default::default() };
+        let adj = ImageAdjust {
+            invert: true,
+            ..Default::default()
+        };
         let out = adjust_luma(&luma, 2, 1, &adj);
         assert_eq!(out, vec![1.0, 0.0]);
     }
