@@ -7,11 +7,15 @@ use crate::image::{adjust_luma, to_luma};
 use crate::warp::{hash2, warp_offset};
 
 /// A rendered frame, consumable by the UI and all exporters.
+///
+/// Coordinates are **cell units**: one unit equals one glyph cell, so `x`/`y`
+/// run over `0..cols` and `0..rows`. `cell_w`/`cell_h` record how many source
+/// pixels one cell covers, which consumers use to keep the source aspect.
 #[derive(Debug, Clone, Default)]
 pub struct Frame {
     pub cols: u32,
     pub rows: u32,
-    /// Cell size in logical units (1.0 = one char cell).
+    /// Source pixels per cell (aspect metadata, not a coordinate scale).
     pub cell_w: f32,
     pub cell_h: f32,
     /// Text glyphs (ASCII / line-art / dot-matrix text).
@@ -20,7 +24,7 @@ pub struct Frame {
     pub dots: Vec<Dot>,
 }
 
-/// A single text glyph.
+/// A single text glyph, centered on its cell.
 #[derive(Debug, Clone, Copy)]
 pub struct Glyph {
     pub ch: char,
@@ -30,12 +34,13 @@ pub struct Glyph {
     pub level: f32,
 }
 
-/// A single dot.
+/// A single dot, centered on its cell.
 #[derive(Debug, Clone, Copy)]
 pub struct Dot {
     pub x: f32,
     pub y: f32,
-    pub r: f32,   // radius in logical units
+    /// Radius in cell units (0.5 fills one cell).
+    pub r: f32,
     pub level: f32,
 }
 
@@ -179,8 +184,8 @@ fn ascii_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Frame {
             let ch = luma_to_char(level, chars);
             glyphs.push(Glyph {
                 ch,
-                x: cx as f32 * cell_w,
-                y: cy as f32 * cell_h,
+                x: cx as f32 + 0.5,
+                y: cy as f32 + 0.5,
                 level,
             });
         }
@@ -188,22 +193,26 @@ fn ascii_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Frame {
     Frame { cols, rows, cell_w, cell_h, glyphs, dots: Vec::new() }
 }
 
+/// Maximum dot radius in cell units (radius 0.5 fills one cell edge to edge).
+const MAX_DOT_R: f32 = 0.5;
+/// Dots smaller than this are skipped; they would not survive rasterization.
+const MIN_DOT_R: f32 = 0.06;
+
 fn halftone_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Frame {
     let cols = cfg.cols.max(1);
     let rows = cfg.rows.max(1);
     let cell_w = w as f32 / cols as f32;
     let cell_h = h as f32 / rows as f32;
-    let max_r = cell_w.min(cell_h) * 0.45;
     let mut dots = Vec::with_capacity((cols * rows) as usize);
     for cy in 0..rows {
         for cx in 0..cols {
             let level = cell_luma(luma, w, h, cx, cy, cols, rows);
             // darker => bigger dot (ink on paper)
-            let r = (1.0 - level.clamp(0.0, 1.0)) * max_r;
-            if r > 0.5 {
+            let r = (1.0 - level.clamp(0.0, 1.0)) * MAX_DOT_R;
+            if r > MIN_DOT_R {
                 dots.push(Dot {
-                    x: (cx as f32 + 0.5) * cell_w,
-                    y: (cy as f32 + 0.5) * cell_h,
+                    x: cx as f32 + 0.5,
+                    y: cy as f32 + 0.5,
                     r,
                     level,
                 });
@@ -223,7 +232,7 @@ fn dither_frame(cfg: &Config, bin: &[f32], w: u32, h: u32, _t: f32) -> Frame {
         for cx in 0..cols {
             let lvl = cell_luma(bin, w, h, cx, cy, cols, rows);
             let ch = if lvl >= 0.5 { '#' } else { '.' };
-            glyphs.push(Glyph { ch, x: cx as f32 * cell_w, y: cy as f32 * cell_h, level: lvl });
+            glyphs.push(Glyph { ch, x: cx as f32 + 0.5, y: cy as f32 + 0.5, level: lvl });
         }
     }
     Frame { cols, rows, cell_w, cell_h, glyphs, dots: Vec::new() }
@@ -232,21 +241,20 @@ fn dither_frame(cfg: &Config, bin: &[f32], w: u32, h: u32, _t: f32) -> Frame {
 fn dot_grid_warp_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, t: f32) -> Frame {
     let cols = cfg.cols.max(1);
     let rows = cfg.rows.max(1);
-    let cell_w = w as f32 / cols as f32;
-    let cell_h = h as f32 / rows as f32;
-    let max_r = cell_w.min(cell_h) * 0.4;
+    let src_cell_w = w as f32 / cols as f32;
+    let src_cell_h = h as f32 / rows as f32;
     let mut dots = Vec::with_capacity((cols * rows) as usize);
     for cy in 0..rows {
         for cx in 0..cols {
             let (dx, dy) = warp_offset(cx, cy, cols, rows, t, &cfg.warp);
-            let gx = ((cx as f32 + dx) * cell_w).clamp(0.0, w as f32 - 1.0) as u32;
-            let gy = ((cy as f32 + dy) * cell_h).clamp(0.0, h as f32 - 1.0) as u32;
+            let gx = ((cx as f32 + dx) * src_cell_w).clamp(0.0, w as f32 - 1.0) as u32;
+            let gy = ((cy as f32 + dy) * src_cell_h).clamp(0.0, h as f32 - 1.0) as u32;
             let level = luma[(gy * w + gx) as usize];
-            let r = (1.0 - level.clamp(0.0, 1.0)) * max_r;
-            if r > 0.5 {
+            let r = (1.0 - level.clamp(0.0, 1.0)) * MAX_DOT_R;
+            if r > MIN_DOT_R {
                 dots.push(Dot {
-                    x: (cx as f32 + 0.5 + dx) * cell_w,
-                    y: (cy as f32 + 0.5 + dy) * cell_h,
+                    x: (cx as f32 + 0.5 + dx).clamp(0.0, cols as f32),
+                    y: (cy as f32 + 0.5 + dy).clamp(0.0, rows as f32),
                     r,
                     level,
                 });
@@ -256,14 +264,10 @@ fn dot_grid_warp_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, t: f32) -> Fr
     Frame {
         cols,
         rows,
-        cell_w,
-        cell_h,
+        cell_w: src_cell_w,
+        cell_h: src_cell_h,
         glyphs: Vec::new(),
-        dots: dots.into_iter().map(|d| Dot {
-            x: d.x.clamp(0.0, w as f32),
-            y: d.y.clamp(0.0, h as f32),
-            ..d
-        }).collect(),
+        dots,
     }
 }
 
@@ -299,8 +303,8 @@ fn braille_frame(_cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Frame 
             let ch = char::from_u32(0x2800 + bits as u32).unwrap_or(' ');
             glyphs.push(Glyph {
                 ch,
-                x: cx as f32 * cell_w,
-                y: cy as f32 * cell_h,
+                x: cx as f32 + 0.5,
+                y: cy as f32 + 0.5,
                 level: if bits == 0 { 0.0 } else { 1.0 },
             });
         }
@@ -322,7 +326,7 @@ fn line_art_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Frame 
             let mag = sobel(luma, w, h, sx, sy);
             let ch = if mag > threshold { '#' } else { '.' };
             let level = mag.clamp(0.0, 1.0);
-            glyphs.push(Glyph { ch, x: cx as f32 * cell_w, y: cy as f32 * cell_h, level });
+            glyphs.push(Glyph { ch, x: cx as f32 + 0.5, y: cy as f32 + 0.5, level });
         }
     }
     Frame { cols, rows, cell_w, cell_h, glyphs, dots: Vec::new() }
@@ -333,16 +337,15 @@ fn dot_matrix_frame(cfg: &Config, luma: &[f32], w: u32, h: u32, _t: f32) -> Fram
     let rows = cfg.rows.max(1);
     let cell_w = w as f32 / cols as f32;
     let cell_h = h as f32 / rows as f32;
-    let max_r = cell_w.min(cell_h) * 0.45;
     let mut dots = Vec::with_capacity((cols * rows) as usize);
     for cy in 0..rows {
         for cx in 0..cols {
             let level = cell_luma(luma, w, h, cx, cy, cols, rows);
-            let r = (1.0 - level.clamp(0.0, 1.0)) * max_r;
-            if r > 0.5 {
+            let r = (1.0 - level.clamp(0.0, 1.0)) * MAX_DOT_R;
+            if r > MIN_DOT_R {
                 dots.push(Dot {
-                    x: (cx as f32 + 0.5) * cell_w,
-                    y: (cy as f32 + 0.5) * cell_h,
+                    x: cx as f32 + 0.5,
+                    y: cy as f32 + 0.5,
                     r,
                     level,
                 });
@@ -389,8 +392,8 @@ mod tests {
         assert_eq!(frame.rows, 8);
         assert!(!frame.glyphs.is_empty());
         for g in &frame.glyphs {
-            assert!(g.x >= 0.0 && g.x < 64.0);
-            assert!(g.y >= 0.0 && g.y < 64.0);
+            assert!(g.x >= 0.0 && g.x < frame.cols as f32);
+            assert!(g.y >= 0.0 && g.y < frame.rows as f32);
         }
     }
 
@@ -400,9 +403,9 @@ mod tests {
         cfg.style = Style::Halftone;
         let frame = render_frame(&cfg, 0.0);
         for d in &frame.dots {
-            assert!(d.r >= 0.0);
-            assert!(d.x >= 0.0 && d.x < 64.0);
-            assert!(d.y >= 0.0 && d.y < 64.0);
+            assert!(d.r > 0.0 && d.r <= MAX_DOT_R);
+            assert!(d.x >= 0.0 && d.x <= frame.cols as f32);
+            assert!(d.y >= 0.0 && d.y <= frame.rows as f32);
         }
     }
 
@@ -433,8 +436,8 @@ mod tests {
         cfg.warp.lens = 1.0;
         let frame = render_frame(&cfg, 0.0);
         for d in &frame.dots {
-            assert!(d.x >= 0.0 && d.x <= 64.0);
-            assert!(d.y >= 0.0 && d.y <= 64.0);
+            assert!(d.x >= 0.0 && d.x <= frame.cols as f32);
+            assert!(d.y >= 0.0 && d.y <= frame.rows as f32);
         }
     }
 
@@ -455,8 +458,8 @@ mod tests {
         cfg.style = Style::DotMatrixText;
         let frame = render_frame(&cfg, 0.0);
         for d in &frame.dots {
-            assert!(d.x >= 0.0 && d.x < 64.0);
-            assert!(d.y >= 0.0 && d.y < 64.0);
+            assert!(d.x >= 0.0 && d.x <= frame.cols as f32);
+            assert!(d.y >= 0.0 && d.y <= frame.rows as f32);
         }
     }
 
@@ -468,8 +471,8 @@ mod tests {
         cfg.warp.lens = 10.0;
         let frame = render_frame(&cfg, 0.0);
         for d in &frame.dots {
-            assert!(d.x >= 0.0 && d.x <= 64.0);
-            assert!(d.y >= 0.0 && d.y <= 64.0);
+            assert!(d.x >= 0.0 && d.x <= frame.cols as f32);
+            assert!(d.y >= 0.0 && d.y <= frame.rows as f32);
         }
     }
 }

@@ -635,7 +635,7 @@ impl OrionApp {
                 if !draw_rect.contains(pos) {
                     continue;
                 }
-                let r = (d.r * cell_w.min(cell_h) * 0.5 * self.zoom).max(1.0);
+                let r = (d.r * cell_w.min(cell_h) * self.zoom).max(1.0);
                 painter.circle_filled(pos, r, self.color_from_fg(d.level));
             }
         }

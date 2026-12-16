@@ -13,12 +13,16 @@ use orion_core::{config::Config, Frame};
 /// Render a `Frame` into an RGB8 image (cell_px pixels per logical cell).
 /// Glyphs become filled blocks; dots become filled circles.
 pub fn frame_to_rgb(frame: &Frame, fg: [u8; 3], bg: [u8; 3], cell_px: u32) -> RgbImage {
+    let cell_px = cell_px.max(1);
     let w = frame.cols * cell_px;
     let h = frame.rows * cell_px;
     let mut img = RgbImage::from_pixel(w, h, image::Rgb(bg));
 
+    // Frame coordinates are cell units, so one cell maps to `cell_px` pixels.
+    let cell_px_f = cell_px as f32;
+    let s = (cell_px_f * 0.75).round().max(1.0) as i32;
+
     let put_block = |img: &mut RgbImage, cx: f32, cy: f32, color: [u8; 3]| {
-        let s = (cell_px as f32 * 0.75).round() as i32;
         let x0 = (cx as i32).saturating_sub(s / 2).max(0) as u32;
         let y0 = (cy as i32).saturating_sub(s / 2).max(0) as u32;
         for dy in 0..s as u32 {
@@ -33,9 +37,9 @@ pub fn frame_to_rgb(frame: &Frame, fg: [u8; 3], bg: [u8; 3], cell_px: u32) -> Rg
     };
 
     let put_circle = |img: &mut RgbImage, cx: f32, cy: f32, r: f32, color: [u8; 3]| {
-        let r_cell = (r * cell_px as f32 * 0.5).round();
-        let r2 = r_cell * r_cell;
-        let r_px = r_cell as i32;
+        let r_px_f = r.max(0.0);
+        let r2 = r_px_f * r_px_f;
+        let r_px = r_px_f.ceil() as i32;
         let x0 = (cx as i32).saturating_sub(r_px).max(0) as u32;
         let x1 = ((cx as i32) + r_px).min(w as i32) as u32;
         let y0 = (cy as i32).saturating_sub(r_px).max(0) as u32;
@@ -65,10 +69,16 @@ pub fn frame_to_rgb(frame: &Frame, fg: [u8; 3], bg: [u8; 3], cell_px: u32) -> Rg
     };
 
     for g in &frame.glyphs {
-        put_block(&mut img, g.x, g.y, fg_at(g.level));
+        put_block(&mut img, g.x * cell_px_f, g.y * cell_px_f, fg_at(g.level));
     }
     for d in &frame.dots {
-        put_circle(&mut img, d.x, d.y, d.r, fg_at(d.level));
+        put_circle(
+            &mut img,
+            d.x * cell_px_f,
+            d.y * cell_px_f,
+            d.r * cell_px_f,
+            fg_at(d.level),
+        );
     }
     img
 }
@@ -122,7 +132,7 @@ pub fn export_svg_static(frame: &Frame, cfg: &Config) -> Result<Vec<u8>> {
     }
     for d in &frame.dots {
         let c = fg_at(d.level, fg);
-        let r = d.r * 0.5;
+        let r = d.r;
         out.push_str(&format!(
             "<circle cx='{}' cy='{}' r='{}' fill='rgb({}, {}, {})'/>\n",
             d.x, d.y, r, c[0], c[1], c[2]
@@ -168,7 +178,7 @@ pub fn export_svg_animated(frames: &[Frame], cfg: &Config) -> Result<Vec<u8>> {
         }
         for d in &frame.dots {
             let c = fg_at(d.level, fg);
-            let r = d.r * 0.5;
+            let r = d.r;
             out.push_str(&format!(
                 "    <circle cx='{}' cy='{}' r='{}' fill='rgb({}, {}, {})'/>\n",
                 d.x, d.y, r, c[0], c[1], c[2]
@@ -234,7 +244,7 @@ pub fn export_html(frames: &[Frame], cfg: &Config) -> Result<Vec<u8>> {
              const dy=mouse.y-(canvas.height/2+d.y*cell);\
              const dist=Math.sqrt(dx*dx+dy*dy);\
              const repel=Math.max(0,1-dist/120);\
-             const r=d.r*cell*0.5*(0.5+0.5*repel);\
+             const r=d.r*cell*(0.5+0.5*repel);\
              ctx.beginPath();\
              ctx.arc(d.x*cell,d.y*cell,r,0,Math.PI*2);\
              ctx.fillStyle=colorAt(d.level);\
@@ -286,8 +296,9 @@ pub fn export_ansi(frame: &Frame, cfg: &Config) -> Result<Vec<u8>> {
     let cols = frame.cols as usize;
     let mut grid: Vec<Vec<(char, [u8; 3])>> = vec![vec![(' ', bg); cols]; rows];
     for g in &frame.glyphs {
-        let y = g.y.round() as usize;
-        let x = g.x.round() as usize;
+        // Glyph positions are cell centers; cell units index the character grid.
+        let y = g.y.floor().max(0.0) as usize;
+        let x = g.x.floor().max(0.0) as usize;
         if y < rows && x < cols {
             grid[y][x] = (g.ch, fg_at(g.level, cfg.fg_color));
         }
@@ -316,10 +327,15 @@ pub fn export_ansi(frame: &Frame, cfg: &Config) -> Result<Vec<u8>> {
 /// GIF (GIF89a + LZW)
 /// Encode a sequence of frames into a GIF89a with LZW compression.
 pub fn export_gif(frames: &[Frame], cfg: &Config) -> Result<Vec<u8>> {
+    export_gif_scaled(frames, cfg, 6)
+}
+
+/// GIF with an explicit output cell size in pixels (per logical glyph cell).
+pub fn export_gif_scaled(frames: &[Frame], cfg: &Config, cell_px: u32) -> Result<Vec<u8>> {
     if frames.is_empty() {
         anyhow::bail!("no frames to encode as GIF");
     }
-    let cell = 6u32;
+    let cell = cell_px.max(1);
     let rasters: Vec<RgbImage> = frames
         .iter()
         .map(|f| frame_to_rgb(f, cfg.fg_color, cfg.bg_color, cell))
@@ -333,8 +349,8 @@ pub fn export_gif(frames: &[Frame], cfg: &Config) -> Result<Vec<u8>> {
     // Logical Screen Descriptor (width/height are u16)
     out.extend_from_slice(&(width as u16).to_le_bytes());
     out.extend_from_slice(&(height as u16).to_le_bytes());
-    // packed: gct flag=1, color resolution=7, sort=0, gct size=63 (64 entries)
-    out.push(0b1000_1111);
+    // packed: GCT flag=1, color resolution=8 bits, sort=0, GCT size=5 -> 64 entries
+    out.push(0b1111_0101);
     out.push(0); // background color index
     out.push(0); // pixel aspect ratio
     // Global Color Table
@@ -342,7 +358,19 @@ pub fn export_gif(frames: &[Frame], cfg: &Config) -> Result<Vec<u8>> {
         out.extend_from_slice(&c);
     }
 
+    // NETSCAPE2.0 application extension: loop forever.
+    out.extend_from_slice(&[0x21, 0xFF, 0x0B]);
+    out.extend_from_slice(b"NETSCAPE2.0");
+    out.extend_from_slice(&[0x03, 0x01, 0x00, 0x00, 0x00]);
+
+    // Per-frame delay in hundredths of a second, derived from the animation fps.
+    let delay = (100.0 / cfg.animation.fps.max(1.0)).round().clamp(1.0, 65535.0) as u16;
+
     for raster in rasters.iter() {
+        // Graphic Control Extension: disposal "do not dispose", fixed delay.
+        out.extend_from_slice(&[0x21, 0xF9, 0x04, 0x04]);
+        out.extend_from_slice(&delay.to_le_bytes());
+        out.extend_from_slice(&[0x00, 0x00]);
         let indices: Vec<u8> = raster
             .enumerate_pixels()
             .map(|(_, _, p)| nearest_index([p[0], p[1], p[2]], &palette))
@@ -355,11 +383,20 @@ pub fn export_gif(frames: &[Frame], cfg: &Config) -> Result<Vec<u8>> {
         out.extend_from_slice(&(height as u16).to_le_bytes());
         out.push(0); // packed: no LCT, not interlaced
         out.push(6u8); // LZW min code size (64-entry palette)
-        lzw_encode(&indices, 6, &mut out);
+        let lzw = lzw_encode(&indices, 6);
+        write_sub_blocks(&mut out, &lzw);
         out.push(0); // block terminator
     }
     out.push(0x3B); // trailer
     Ok(out)
+}
+
+/// GIF data sub-blocks: at most 255 bytes each, prefixed with their length.
+fn write_sub_blocks(out: &mut Vec<u8>, data: &[u8]) {
+    for chunk in data.chunks(255) {
+        out.push(chunk.len() as u8);
+        out.extend_from_slice(chunk);
+    }
 }
 
 fn nearest_index(color: [u8; 3], palette: &[[u8; 3]; 64]) -> u8 {
@@ -375,26 +412,36 @@ fn nearest_index(color: [u8; 3], palette: &[[u8; 3]; 64]) -> u8 {
         .unwrap_or(0)
 }
 
-fn lzw_encode(data: &[u8], min_code_size: u8, out: &mut Vec<u8>) {
+/// GIF LZW compression. Returns the raw code stream, without sub-block framing.
+///
+/// Follows the classic GIF encoder structure: emit `clear`, then grow the
+/// current string while it exists in the dictionary, otherwise emit the current
+/// code, add the new string and continue. Code width grows as the dictionary
+/// fills and resets when the 12-bit limit is reached.
+fn lzw_encode(data: &[u8], min_code_size: u8) -> Vec<u8> {
     let clear: u32 = 1 << min_code_size;
     let end: u32 = clear + 1;
-    let mut next_code: u32 = end + 1;
-    let mut code_size: usize = min_code_size as usize + 1;
-    let mut max_code: u32 = 1 << code_size;
+    let mut out: Vec<u8> = Vec::with_capacity(data.len() / 2 + 16);
 
+    let mut next_code: u32 = end + 1;
     let mut dict: HashMap<(u32, u8), u32> = HashMap::new();
-    for i in 0..=255u8 {
-        dict.insert((0, i), i as u32);
-    }
 
     let mut bit_acc: u32 = 0;
     let mut bit_count: u32 = 0;
+
+    // Bit width for the next emitted code: wide enough for `next_code - 1`
+    // (the largest code we may emit), clamped to [min_code_size+1, 12]. Kept
+    // in lockstep with the decoder: it widens once the dictionary fills
+    // (`dict.len() > 2^width - 1`), i.e. exactly when `next_code` passes
+    // `2^width - 1`.
     macro_rules! emit {
         ($code:expr) => {{
-            let c = $code as u32;
-            let n = code_size as u32;
-            bit_acc |= c << bit_count;
-            bit_count += n;
+            let width = (32u32
+                .saturating_sub(((next_code - 1) as u32).leading_zeros()) as usize)
+                .max(min_code_size as usize + 1)
+                .min(12);
+            bit_acc |= ($code as u32) << bit_count;
+            bit_count += width as u32;
             while bit_count >= 8 {
                 out.push((bit_acc & 0xFF) as u8);
                 bit_acc >>= 8;
@@ -404,43 +451,36 @@ fn lzw_encode(data: &[u8], min_code_size: u8, out: &mut Vec<u8>) {
     }
 
     emit!(clear);
-    let mut w: u32 = 0;
-    let mut have_w = false;
-    for &b in data {
-        let wc_key = if have_w { Some((w, b)) } else { None };
-        if let Some(key) = wc_key {
-            if dict.contains_key(&key) {
-                w = key.0;
+    if data.is_empty() {
+        emit!(end);
+    } else {
+        let mut w = data[0] as u32;
+        for &b in &data[1..] {
+            let key = (w, b);
+            if let Some(&code) = dict.get(&key) {
+                w = code;
                 continue;
             }
-        }
-        if have_w {
             emit!(w);
-        } else {
-            emit!(b as u32);
-        }
-        if let Some(key) = wc_key {
             if next_code < 4096 {
                 dict.insert(key, next_code);
                 next_code += 1;
-                if next_code == max_code && code_size < 12 {
-                    code_size += 1;
-                    max_code = 1 << code_size;
-                }
+            } else {
+                // Dictionary full: reset encoder state, as the decoder will.
+                emit!(clear);
+                dict.clear();
+                next_code = end + 1;
             }
+            w = b as u32;
         }
-        have_w = true;
-        w = b as u32;
-    }
-    if have_w {
         emit!(w);
-    } else if !data.is_empty() {
-        emit!(data[0] as u32);
+        emit!(end);
     }
-    emit!(end);
+
     if bit_count > 0 {
         out.push((bit_acc & 0xFF) as u8);
     }
+    out
 }
 
 /// ffmpeg MP4 / WebM wrapper
@@ -592,6 +632,156 @@ mod tests {
         let f = frame();
         let img = frame_to_rgb(&f, cfg.fg_color, cfg.bg_color, 4);
         assert_eq!((img.width(), img.height()), (32, 32));
+    }
+
+    #[test]
+    fn frame_to_rgb_scales_cell_coordinates() {
+        let f = Frame {
+            cols: 4, rows: 4, cell_w: 1.0, cell_h: 1.0,
+            glyphs: vec![orion_core::Glyph { ch: '#', x: 2.0, y: 2.0, level: 1.0 }],
+            dots: vec![orion_core::Dot { x: 1.0, y: 1.0, r: 0.5, level: 1.0 }],
+        };
+        let img = frame_to_rgb(&f, [255, 255, 255], [0, 0, 0], 4);
+        assert_eq!((img.width(), img.height()), (16, 16));
+        // Cell (2,2) maps to pixel (8,8).
+        assert_eq!(img.get_pixel(8, 8)[0], 255);
+        // Dot at cell (1,1) with r=0.5 covers the 2-pixel radius around (4,4).
+        assert_eq!(img.get_pixel(4, 4)[0], 255);
+        assert_eq!(img.get_pixel(4, 7)[0], 0);
+    }
+
+    #[test]
+    fn gif_loops_and_sets_frame_delay() {
+        let cfg = cfg();
+        let frames = [frame(), frame()];
+        let gif = export_gif(&frames, &cfg).unwrap();
+        assert!(gif.windows(11).any(|w| w == b"NETSCAPE2.0"));
+        assert!(gif.windows(3).any(|w| w == [0x21, 0xF9, 0x04]));
+    }
+
+    #[test]
+    fn gif_image_data_is_sub_blocked() {
+        let cfg = cfg();
+        let frames = [frame()];
+        let gif = export_gif(&frames, &cfg).unwrap();
+        // Header (6) + logical screen descriptor (7) + global color table.
+        let after_gct = 6 + 7 + 64 * 3;
+        let gct_size_field = gif[10] & 0b0000_0111;
+        assert_eq!(gct_size_field, 5, "GCT must declare 64 entries");
+        assert_eq!(gif[after_gct], 0x21, "application extension follows the GCT");
+        let start = after_gct
+            + gif[after_gct..]
+                .iter()
+                .position(|&b| b == 0x2C)
+                .expect("image descriptor");
+        let mut i = start + 10;
+        assert_eq!(gif[i], 6, "LZW min code size");
+        i += 1;
+        let mut blocks = 0;
+        loop {
+            let len = gif[i] as usize;
+            i += 1;
+            if len == 0 {
+                break;
+            }
+            assert!(len <= 255);
+            i += len;
+            blocks += 1;
+        }
+        assert!(blocks >= 1, "image data must be split into sub-blocks");
+        assert_eq!(gif[i], 0x3B, "trailer follows the block chain");
+    }
+
+    /// Reference GIF LZW decoder, written against the spec so the encoder can be
+    /// checked by round-trip instead of by eye.
+    fn lzw_decode(data: &[u8], min_code_size: u8) -> Vec<u8> {
+        let clear = 1u32 << min_code_size;
+        let end = clear + 1;
+        let mut dict: Vec<Vec<u8>> = (0..clear).map(|i| vec![i as u8]).collect();
+        dict.push(Vec::new());
+        dict.push(Vec::new());
+        let mut code_size = min_code_size as usize + 1;
+        let mut max_code = (1u32 << code_size) - 1;
+        let mut bit_pos = 0usize;
+        let mut out = Vec::new();
+        let mut prev: Option<Vec<u8>> = None;
+
+        loop {
+            // Widen exactly where the encoder widens: before the next code.
+            if dict.len() as u32 > max_code && code_size < 12 {
+                code_size += 1;
+                max_code = (1u32 << code_size) - 1;
+            }
+            let mut code = 0u32;
+            for i in 0..code_size {
+                let pos = bit_pos + i;
+                let Some(byte) = data.get(pos / 8) else {
+                    return out;
+                };
+                code |= (((byte >> (pos % 8)) & 1) as u32) << i;
+            }
+            bit_pos += code_size;
+
+            if code == clear {
+                dict.truncate((clear + 2) as usize);
+                code_size = min_code_size as usize + 1;
+                max_code = (1u32 << code_size) - 1;
+                prev = None;
+                continue;
+            }
+            if code == end {
+                return out;
+            }
+
+            let entry = match dict.get(code as usize) {
+                Some(e) => e.clone(),
+                None => match &prev {
+                    Some(p) => {
+                        let mut e = p.clone();
+                        e.push(p[0]);
+                        e
+                    }
+                    None => return out,
+                },
+            };
+            out.extend_from_slice(&entry);
+            if let Some(p) = prev.as_ref() {
+                if dict.len() < 4096 {
+                    let mut e = p.clone();
+                    e.push(entry[0]);
+                    dict.push(e);
+                }
+            }
+            prev = Some(entry);
+        }
+    }
+
+    #[test]
+    fn lzw_round_trips_varied_input() {
+        // Runs, ramps and pseudo-random data widen the code size and force
+        // several dictionary resets at 12 bits.
+        let mut data: Vec<u8> = Vec::new();
+        for i in 0..3000u32 {
+            data.push((i % 7) as u8);
+        }
+        for i in 0..40000u32 {
+            data.push(((i / 3) % 64) as u8);
+        }
+        let mut state = 0x1234_5678u32;
+        for _ in 0..200000 {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            data.push(((state >> 16) % 64) as u8);
+        }
+        let encoded = lzw_encode(&data, 6);
+        let decoded = lzw_decode(&encoded, 6);
+        assert_eq!(decoded.len(), data.len());
+        assert_eq!(decoded, data);
+    }
+
+    #[test]
+    fn lzw_round_trips_empty_and_single() {
+        assert!(lzw_decode(&lzw_encode(&[], 6), 6).is_empty());
+        assert_eq!(lzw_decode(&lzw_encode(&[42], 6), 6), vec![42]);
     }
 
     #[test]
