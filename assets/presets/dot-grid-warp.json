@@ -1,14 +1,6 @@
 {
-  "name": "Dot-Grid Warp Hipnótico",
+  "name": "Hypnotic Dot-Grid Warp",
   "config": {
-    "source": {
-      "Procedural": {
-        "kind": "Circles",
-        "width": 640,
-        "height": 480,
-        "seed": 3
-      }
-    },
     "style": "DotGridWarp",
     "cols": 90,
     "rows": 45,
@@ -26,8 +18,8 @@
       "noise_amount": 0.06,
       "wave_amount": 0.45,
       "displacement": 0.0,
-      "lens": 0.30,
-      "swirl": 0.60,
+      "lens": 0.3,
+      "swirl": 0.6,
       "seed": 7
     },
     "animation": {
@@ -52,8 +44,15 @@
       "grain": 0.05
     },
     "char_set": "Standard",
-    "fg_color": [154, 212, 255],
-    "bg_color": [10, 10, 12],
-    "filter": "Triangle"
+    "fg_color": [
+      154,
+      212,
+      255
+    ],
+    "bg_color": [
+      10,
+      10,
+      12
+    ]
   }
 }

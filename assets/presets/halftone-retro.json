@@ -1,14 +1,6 @@
 {
-  "name": "Halftone Retro",
+  "name": "Retro Halftone",
   "config": {
-    "source": {
-      "Procedural": {
-        "kind": "Circles",
-        "width": 640,
-        "height": 480,
-        "seed": 3
-      }
-    },
     "style": "Halftone",
     "cols": 100,
     "rows": 50,
@@ -52,8 +44,15 @@
       "grain": 0.1
     },
     "char_set": "Standard",
-    "fg_color": [154, 212, 255],
-    "bg_color": [10, 10, 12],
-    "filter": "Triangle"
+    "fg_color": [
+      154,
+      212,
+      255
+    ],
+    "bg_color": [
+      10,
+      10,
+      12
+    ]
   }
 }

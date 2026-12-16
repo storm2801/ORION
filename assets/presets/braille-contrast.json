@@ -1,14 +1,6 @@
 {
-  "name": "Braille Contrastado",
+  "name": "High-Contrast Braille",
   "config": {
-    "source": {
-      "Procedural": {
-        "kind": "Noise",
-        "width": 640,
-        "height": 480,
-        "seed": 1
-      }
-    },
     "style": "Braille",
     "cols": 80,
     "rows": 40,
@@ -52,8 +44,15 @@
       "grain": 0.2
     },
     "char_set": "Standard",
-    "fg_color": [0, 255, 120],
-    "bg_color": [10, 10, 12],
-    "filter": "Triangle"
+    "fg_color": [
+      0,
+      255,
+      120
+    ],
+    "bg_color": [
+      10,
+      10,
+      12
+    ]
   }
 }

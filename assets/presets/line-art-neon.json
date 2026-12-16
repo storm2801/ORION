@@ -1,14 +1,6 @@
 {
-  "name": "Line Art Neon",
+  "name": "Neon Line Art",
   "config": {
-    "source": {
-      "Procedural": {
-        "kind": "Circles",
-        "width": 640,
-        "height": 480,
-        "seed": 3
-      }
-    },
     "style": "LineArt",
     "cols": 100,
     "rows": 50,
@@ -52,8 +44,15 @@
       "grain": 0.0
     },
     "char_set": "Standard",
-    "fg_color": [0, 255, 255],
-    "bg_color": [10, 10, 12],
-    "filter": "Triangle"
+    "fg_color": [
+      0,
+      255,
+      255
+    ],
+    "bg_color": [
+      10,
+      10,
+      12
+    ]
   }
 }

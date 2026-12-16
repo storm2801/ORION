@@ -1,6 +1,6 @@
 [package]
 name = "orion-export"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "ORION exporters — SVG static/animated, HTML/JS interactive, GIF, ANSI, ffmpeg MP4/WebM wrapper."
 license = "MIT"

@@ -1,14 +1,6 @@
 {
-  "name": "Clásico ASCII",
+  "name": "Classic ASCII",
   "config": {
-    "source": {
-      "Procedural": {
-        "kind": "Circles",
-        "width": 640,
-        "height": 480,
-        "seed": 3
-      }
-    },
     "style": "Ascii",
     "cols": 80,
     "rows": 40,
@@ -52,8 +44,15 @@
       "grain": 0.0
     },
     "char_set": "Standard",
-    "fg_color": [154, 212, 255],
-    "bg_color": [10, 10, 12],
-    "filter": "Triangle"
+    "fg_color": [
+      154,
+      212,
+      255
+    ],
+    "bg_color": [
+      10,
+      10,
+      12
+    ]
   }
 }

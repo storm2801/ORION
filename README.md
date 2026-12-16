@@ -1,51 +1,46 @@
 <p align="center">
-  <img src="assets/brand/banner.svg" width="860" alt="ORION — generative art studio">
+  <img src="assets/brand/orion.webp" width="560" alt="ORION — dot-matrix logo">
 </p>
 
 <p align="center">
-  <img src="assets/brand/orion.webp" width="92" alt="ORION logo">
+  <strong>Offline generative-art studio.</strong> Turn images into ASCII, halftone,
+  dither, dot-matrix, Braille, line-art and dot-grid warps with a real-time
+  preview, then export to SVG, HTML, GIF, ANSI, MP4 or WebM and save your own presets.
 </p>
 
 <p align="center">
   <a href="https://github.com/storm2801/ORION/actions/workflows/ci.yml"><img src="https://github.com/storm2801/ORION/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/storm2801/ORION/releases/latest"><img src="https://img.shields.io/github/v/release/storm2801/ORION?color=9AD4FF" alt="Release"></a>
+  <a href="https://github.com/storm2801/ORION/releases/latest"><img src="https://img.shields.io/github/v/release/storm2801/ORION?color=9AD4FF" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-9AD4FF.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/rust-2021-orange.svg?logo=rust" alt="Rust 2021">
   <img src="https://img.shields.io/badge/platform-macOS%20first-black.svg" alt="macOS first">
 </p>
 
 <p align="center">
-  <strong>Estudio de arte generativo offline.</strong> Convertí imágenes en ASCII,
-  halftone, dither, dot-matrix, Braille, line-art y dot-grid warps con vista
-  previa en tiempo real, exportá a SVG/HTML/GIF/ANSI/MP4/WebM y guardá tus
-  propios presets.
-</p>
-
-<p align="center">
-  <img src="assets/demo/orion-demo.gif" width="640" alt="ORION dot-grid warp animado">
+  <img src="assets/demo/orion-demo.gif" width="640" alt="ORION animated dot-grid warp">
 </p>
 
 ---
 
-## Descargar y probar (macOS)
+## Download and try it (macOS)
 
-### Opción A — app lista para usar
+### Option A — ready-to-run app
 
-1. Descargá **[ORION-macos-arm64.zip](https://github.com/storm2801/ORION/releases/latest)** desde *Releases*.
-2. Descomprimí `ORION.app` y mové a Aplicaciones.
-3. Abrilo con doble clic. La app está firmada ad-hoc (no notarizada): si macOS la bloquea,
-   hace clic derecho → **Abrir**, o ejecutá:
+1. Download **[ORION-macos-arm64.zip](https://github.com/storm2801/ORION/releases/latest)** from Releases.
+2. Unzip `ORION.app` and move it to Applications.
+3. Open it with a double click. The app is ad-hoc signed (not notarized): if macOS
+   blocks it, right-click → **Open**, or run:
 
    ```bash
    xattr -dr com.apple.quarantine /Applications/ORION.app
    open /Applications/ORION.app
    ```
 
-Vas a ver un splash dot-matrix **ORION** (~2 s) y después el estudio.
+You will see a dot-matrix **ORION** splash screen (~2 s) and then the studio.
 
-### Opción B — desde código
+### Option B — from source
 
-Requeris Rust estable (2021). Para exportar MP4/WebM necesitás `ffmpeg` en `PATH`.
+You need stable Rust (2021). To export MP4/WebM, `ffmpeg` must be on `PATH`.
 
 ```bash
 git clone https://github.com/storm2801/ORION.git
@@ -54,36 +49,38 @@ cargo build --release
 ./target/release/orion
 ```
 
-### Cómo usar la herramienta
+### How to use the tool
 
-| Paso | Acción |
+| Step | Action |
 |------|--------|
-| 1. Importar | Botón **Importar** (`Cmd+O`), o arrastrá una imagen (PNG/JPG/WebP/BMP/GIF) al viewport. También podés usar una fuente procedural. |
-| 2. Elegir estilo | Sidebar → **Estilo**: ASCII, Halftone, Dither, Dot-grid warp, Braille, Line-art, Dot-matrix. |
-| 3. Ajustar | Sliders con debounce de ~50 ms: warp (ruido/olas/lente/swirl), brillo, contraste, gamma, umbral, cols/rows, colores. |
-| 4. Presets | Botón **Presets** (`Cmd+P`): 5 JSON en `assets/presets/`. Aplicá uno o guardá tu config actual con un nombre. |
-| 5. Exportar | Botón **Exportar** (`Cmd+E`) o panel Exportar: SVG, SVG animado, HTML/JS interactivo, GIF, ANSI, MP4, WebM. |
+| 1. Import | Click **Import** (`Cmd+O`) or drop an image (PNG/JPG/WebP/BMP/GIF) onto the viewport. A procedural source is also available. |
+| 2. Pick a style | Sidebar → **Style**: Classic ASCII, Halftone, Dither, Dot-Grid Warp, Braille, Line Art, Dot-Matrix Text. |
+| 3. Tune it | Sliders with ~50 ms debounce: warp (noise/waves/displacement/lens/swirl), brightness, contrast, gamma, sharpen, saturation, threshold, cols/rows, colors. |
+| 4. Presets | **Presets** button (`Cmd+P`): 5 JSON presets ship in `assets/presets/`. Apply one or save your current config under a new name. |
+| 5. Export | **Export** button (`Cmd+E`) or the Export panel: SVG, animated SVG, interactive HTML/JS, GIF, ANSI, MP4, WebM. |
 
-- **Viewport**: rueda = zoom, arrastrar = mover, split view para comparar fuente/resultado.
-- **Atajos**: `Cmd+O` importar · `Cmd+E` exportar · `Cmd+P` presets.
+- **Viewport**: scroll = zoom, drag = pan, split view compares source vs. result.
+- **Shortcuts**: `Cmd+O` import · `Cmd+E` export · `Cmd+P` presets.
+- **Preset storage**: dev runs save to `assets/presets/`; the bundled `.app` saves to
+  `~/Library/Application Support/ORION/presets` and loads the built-in presets from
+  `ORION.app/Contents/Resources/presets`.
 
-### Qué probar primero
+### What to try first
 
-1. Arrastrá una foto al viewport y cambiá entre estilos en el sidebar.
-2. Mové los sliders de **Warp** y **Brillo** mientras mirás la vista previa.
-3. Cargá el preset **Halftone Retro** o **Ascii Clásico**.
-4. Exportá a **GIF** o **HTML** y abrí el archivo: el HTML reacciona al cursor.
-5. Guardá tu propio preset con un nombre nuevo en `assets/presets/`.
+1. Drop a photo onto the viewport and cycle through the styles in the sidebar.
+2. Move the **Warp** and **Brightness** sliders while watching the live preview.
+3. Load the **Retro Halftone** or **Classic ASCII** preset.
+4. Export to **GIF** or **HTML** and open the file: the HTML reacts to the cursor.
+5. Save your own preset under a new name in the Presets panel.
 
 ---
 
-## Galería de estilos
+## Style gallery
 
-Render del mismo planeta sintético, estilo por estilo (SVG estáticos, abrí en
-cualquier navegador):
+The same synthetic planet rendered style by style (static SVGs, open in any browser):
 
-| Estilo | Preview | Archivo |
-|--------|---------|---------|
+| Style | Preview | File |
+|-------|---------|------|
 | ASCII | <img src="assets/demo/ascii.svg" width="160"> | `assets/demo/ascii.svg` |
 | Halftone | <img src="assets/demo/halftone.svg" width="160"> | `assets/demo/halftone.svg` |
 | Dither | <img src="assets/demo/dither.svg" width="160"> | `assets/demo/dither.svg` |
@@ -94,7 +91,7 @@ cualquier navegador):
 
 <a href="assets/demo/dot-grid-warp-animated.svg"><img src="assets/demo/dot-grid-warp-animated.svg" width="260" alt="Animated dot-grid warp (SMIL)"></a>
 
-Animación dot-grid warp cíclica (SMIL, `repeatCount='indefinite'`).
+Cyclic dot-grid warp animation (SMIL, `repeatCount='indefinite'`).
 
 **Terminal ASCII** (`assets/demo/ascii.txt`):
 
@@ -104,80 +101,78 @@ assets/demo/ascii.txt
 
 ---
 
-## Tecnologías
+## Stack
 
-| Capa | Tecnología | Uso |
-|------|------------|-----|
-| Lenguaje | Rust 2021 | Workspace de 3 crates, sin `unwrap()`/`expect()` en producción |
-| UI | `egui` / `eframe` 0.29 | Tema dark editorial, paneles, drag & drop, splash, viewport |
-| Diálogos | `rfd` 0.13 | Diálogo nativo de guardar/abrir archivo |
-| Datos | `serde` + `serde_json` | Config serializable y presets JSON |
-| Imágenes | `image` 0.25 | Decode/encode y rasterizado |
-| Concurrencia | `crossbeam-channel` + `AtomicBool` | Worker de render en hilo aparte con cancel token |
-| Errores | `thiserror` (libs) / `anyhow` (app, export) | Sin pánicos por errores recuperables |
-| Vídeo | `ffmpeg` (CLI) | Encode MP4/WebM desde secuencia PNG |
-| 3D | Matemática propia (`Vec3`, `Mat4`) | Proyección de esfera wireframe/dot como fuente |
-| Calidad | `cargo test`, `clippy -D warnings`, `rustfmt`, GitHub Actions | 41 tests, CI macOS + Linux |
+| Layer | Technology | Role |
+|-------|------------|------|
+| Language | Rust 2021 | Three-crate workspace, no `unwrap()`/`expect()` in production |
+| UI | `egui` / `eframe` 0.29 | Dark editorial theme, panels, drag & drop, splash, viewport |
+| Dialogs | `rfd` 0.13 | Native open/save file dialogs |
+| Data | `serde` + `serde_json` | Serializable config and JSON presets |
+| Imaging | `image` 0.25 | Decode/encode and rasterization |
+| Concurrency | `crossbeam-channel` + `AtomicBool` | Background render worker with cancel token |
+| Errors | `thiserror` (libs) / `anyhow` (app, export) | No panics for recoverable failures |
+| Video | `ffmpeg` CLI | MP4/WebM encoding from PNG frame sequences |
+| 3D | Custom math (`Vec3`, `Mat4`) | Sphere model projection as a source |
+| Quality | `cargo test`, `clippy -D warnings`, `rustfmt`, GitHub Actions | 41 tests, CI on macOS + Linux |
 
-Dependencias mínimas, sin runtime web, sin red, sin cuentas: **100% offline**.
+Minimal dependencies, no web runtime, no network, no accounts: **100% offline**.
 
 ---
 
-## Arquitectura
+## Architecture
 
 ```text
 ORION/
 ├── assets/
-│   ├── brand/                  # banner.svg, orion.webp (logo)
-│   ├── demo/                   # renders del README (SVG/GIF/TXT)
+│   ├── brand/                  # orion.webp (dot-matrix logo)
+│   ├── demo/                   # README renders (SVG/GIF/TXT)
 │   ├── icons/                  # ORION_BG.webp, orion-icon.png, AppIcon.icns
-│   └── presets/                # 5 presets JSON listos para cargar
+│   └── presets/                # 5 ready-to-load JSON presets
 ├── crates/
-│   ├── orion-core/             # motor puro (sin UI)
-│   │   ├── config.rs           #   Config + sub-tipos, serde, defaults
-│   │   ├── styles.rs           #   7 estilos, unit tests 64×64
+│   ├── orion-core/             # pure engine (no UI)
+│   │   ├── config.rs           #   Config + sub-types, serde, defaults
+│   │   ├── styles.rs           #   7 styles, 64x64 synthetic unit tests
 │   │   ├── pipeline.rs         #   CancelToken, render()
-│   │   ├── warp.rs             #   hash2, warp_offset, ruido/olas/lente/swirl
-│   │   ├── image.rs            #   carga/ajuste de imagen
+│   │   ├── warp.rs             #   hash2, warp_offset, noise/waves/lens/swirl
+│   │   ├── image.rs            #   image loading and adjustments
 │   │   ├── dither.rs           #   dithering (Bayer, etc.)
 │   │   ├── three.rs            #   Vec3, Mat4, Model3d, render_scene()
 │   │   └── error.rs
-│   ├── orion-app/              # estudio eframe/egui
-│   │   ├── main.rs             #   entrada, icono de ventana, tamaño mínimo
-│   │   ├── lib.rs              #   splash, presets, export, worker, viewport, atajos
-│   │   └── theme.rs            #   paleta (#0A0A0C / #9AD4FF)
-│   └── orion-export/           # exportadores
-│       ├── lib.rs              #   SVG static/animado, HTML/JS, GIF89a+LZW, ANSI,
-│       │                       #   ffmpeg MP4/WebM, rasterizador frame_to_rgb
+│   ├── orion-app/              # eframe/egui studio
+│   │   ├── main.rs             #   entry point, window icon, minimum size
+│   │   ├── lib.rs              #   splash, presets, export, worker, viewport, shortcuts
+│   │   └── theme.rs            #   palette (#0A0A0C / #9AD4FF)
+│   └── orion-export/           # exporters
+│       ├── lib.rs              #   SVG static/animated, HTML/JS, GIF89a+LZW, ANSI,
+│       │                       #   ffmpeg MP4/WebM, frame_to_rgb rasterizer
 │       └── examples/gen_assets.rs
 ├── scripts/
-│   ├── make-icon.sh            # webp → PNG redondeado 1024 + AppIcon.icns
-│   ├── make-icon.swift         # máscara de esquinas macOS
-│   ├── make-banner.py          # genera assets/brand/banner.svg
-│   └── bundle-macos.sh         # ORION.app + zip distribuir
+│   ├── make-icon.sh            # webp -> rounded 1024 PNG + AppIcon.icns
+│   ├── make-icon.swift         # macOS corner mask
+│   └── bundle-macos.sh         # ORION.app + distribution zip
 ├── .github/workflows/ci.yml    # fmt + clippy + tests + release build
 ├── CHANGELOG.md
 └── LICENSE (MIT)
 ```
 
-- **`orion-core`** — render puro: luma → `Frame` (glifos + puntos en unidades de
-  celda), 7 estilos, warp procedural determinista (semilla), matemática 3D
-  propia, pipeline con `CancelToken` (`AtomicBool`) para cancelar renders en vuelo.
-  `Config` se serializa a JSON omitiendo `source` y `filter` (defaults al cargar).
-- **`orion-app`** — splash dot-matrix con fade (~2 s), top bar (Importar /
-  Presets / Exportar, FPS y ms/frame), sidebar acordeón de 8 secciones,
-  viewport con zoom/pan/split, drag & drop, toasts, barra inferior con estado y
-  versión. Render en worker (`crossbeam-channel`) y sliders con debounce ~50 ms.
-- **`orion-export`** — SVG estático y animado (SMIL), HTML/JS interactivo
-  (reacción al cursor), ANSI truecolor, GIF89a con LZW (paleta 64 colores,
-  bucle infinito, redimensionable), wrapper `ffmpeg` para MP4/WebM, y
-  rasterizador `frame_to_rgb`.
+- **`orion-core`** — pure rendering: luma → `Frame` (glyphs + dots in cell units),
+  7 styles, deterministic procedural warp (seeded), custom 3D math, and a pipeline
+  with a `CancelToken` (`AtomicBool`) to cancel in-flight renders. `Config`
+  serializes to JSON without `source`/`filter` (defaulted on load).
+- **`orion-app`** — dot-matrix splash with fade (~2 s), top bar (Import / Presets /
+  Export, FPS and ms/frame), 9-section accordion sidebar, viewport with zoom/pan/
+  split, drag & drop, toasts, bottom status bar and version. Rendering runs on a
+  worker thread (`crossbeam-channel`); sliders debounce ~50 ms.
+- **`orion-export`** — static and animated SVG (SMIL), interactive HTML/JS
+  (cursor-reactive), truecolor ANSI, GIF89a with LZW (64-color palette, infinite
+  loop, scalable), `ffmpeg` wrapper for MP4/WebM, and a `frame_to_rgb` rasterizer.
 
 ---
 
-## Calidad y tests
+## Quality and tests
 
-Puertas obligatorias antes de cada release:
+Required gates before every release:
 
 ```bash
 cargo fmt --all -- --check
@@ -186,33 +181,32 @@ cargo test --workspace          # 41 tests (29 core + 12 export)
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-CI corré estas puertas en macOS y Linux en cada push/PR (`.github/workflows/ci.yml`).
+CI runs these gates on macOS and Linux for every push/PR (`.github/workflows/ci.yml`).
 
 ---
 
-## Desarrollar
+## Development
 
-### Regenerar assets demo
+### Regenerate demo assets
 
 ```bash
 cargo run -p orion-export --example gen_assets
 ```
 
-Escribe en `assets/demo/`: siete SVG estáticos, uno animado (SMIL), un GIF
-dot-grid warp, una plantilla ASCII de terminal y un círculo procedural.
+Writes into `assets/demo/`: seven static SVGs, one animated (SMIL), one dot-grid
+warp GIF, a terminal ASCII sample and a procedural circle.
 
-### Regenerar icono y banner
+### Regenerate the app icon
 
 ```bash
 ./scripts/make-icon.sh          # assets/icons/orion-icon.png + AppIcon.icns
-python3 scripts/make-banner.py  # assets/brand/banner.svg
 ```
 
-### Build de release y `.app`
+### Release build and `.app`
 
 ```bash
 cargo build --release           # opt-level 3, LTO fat, 1 codegen-unit,
-                                # panic=abort, strip → binario ~8 MB arm64
+                                # panic=abort, strip -> ~8 MB arm64 binary
 ./scripts/bundle-macos.sh       # dist/ORION.app + dist/ORION-macos-arm64.zip
 ```
 
@@ -220,20 +214,20 @@ cargo build --release           # opt-level 3, LTO fat, 1 codegen-unit,
 
 ## Roadmap
 
-- [x] Motor `orion-core`: 7 estilos + warp + 3D + cancel token
-- [x] Studio UI `orion-app`: tema dark, viewport, worker + debounce
-- [x] Exportadores `orion-export`: SVG, HTML/JS, GIF, ANSI, MP4/WebM
-- [x] Export real con diálogo nativo + presets JSON (cargar/aplicar/guardar)
-- [x] Splash dot-matrix + logo de marca + icono de app + `.icns`
-- [x] `.app` macOS descargable + CI + LICENSE
-- [ ] Fuentes de vídeo y webcam
-- [ ] Firma/notarización de `.app` para distribución sin avisos
-- [ ] Builds para Windows/Linux
+- [x] `orion-core` engine: 7 styles + warp + 3D + cancel token
+- [x] `orion-app` studio UI: dark theme, viewport, worker + debounce
+- [x] `orion-export` exporters: SVG, HTML/JS, GIF, ANSI, MP4/WebM
+- [x] Real export with native dialog + JSON presets (load/apply/save)
+- [x] Dot-matrix splash + brand logo + app icon + `.icns`
+- [x] Downloadable macOS `.app` + CI + MIT LICENSE
+- [ ] Video and webcam sources
+- [ ] Signing/notarization for warning-free distribution
+- [ ] Windows/Linux builds
 
 ---
 
-## Licencia
+## License
 
-MIT — ver [`LICENSE`](LICENSE).
+MIT — see [`LICENSE`](LICENSE).
 
-Hecho con Rust, egui y oscuridad editorial.
+Built with Rust, egui and dark editorial energy.
