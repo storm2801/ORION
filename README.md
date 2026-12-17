@@ -56,7 +56,7 @@ cargo build --release
 |------|--------|
 | 1. Import | Click **Import** (`Cmd+O`) or drop an image (PNG/JPG/WebP/BMP/GIF) onto the viewport. A procedural source is also available. |
 | 2. Pick a style | Sidebar → **Style**: Classic ASCII, Halftone, Dither, Dot-Grid Warp, Braille, Line Art, Dot-Matrix Text. |
-| 2b. Aspect fit | **Fit grid to image aspect** is on by default: the grid and preview card adapt to the imported image, and the stage shows a beam-framed fitted card. |
+| 2b. Aspect fit | **Fit grid to image aspect** is on by default: the grid and preview card adapt to the imported image, and the stage shows a fitted card with a quiet hairline frame. |
 | 3. Tune it | Sliders with ~50 ms debounce: warp (noise/waves/displacement/lens/swirl), brightness, contrast, gamma, sharpen, saturation, threshold, cols/rows, colors. |
 | 4. Presets | **Presets** button (`Cmd+P`): 5 JSON presets ship in `assets/presets/`. Apply one or save your current config under a new name. |
 | 5. Export | **Export** button (`Cmd+E`) or the Export panel: SVG, animated SVG, interactive HTML/JS, GIF, ANSI, MP4, WebM. |
@@ -146,7 +146,7 @@ ORION/
 │   ├── orion-app/              # eframe/egui studio
 │   │   ├── main.rs             #   entry point, window icon, minimum size
 │   │   ├── lib.rs              #   splash, presets, export, worker, viewport, shortcuts
-│   │   ├── fx.rs               #   vertex-colored mesh glows, comet beam, dashed outlines
+│   │   ├── fx.rs               #   vertex-colored mesh glow, dashed outlines
 │   │   └── theme.rs            #   libraries.dev tokens (#121212 / #181818 / #131313 / #0071fc)
 │   └── orion-export/           # exporters
 │       ├── lib.rs              #   SVG static/animated, HTML/JS, GIF89a+LZW, ANSI,
@@ -165,12 +165,12 @@ ORION/
   7 styles, deterministic procedural warp (seeded), custom 3D math, and a pipeline
   with a `CancelToken` (`AtomicBool`) to cancel in-flight renders. `Config`
   serializes to JSON without `source`/`filter` (defaulted on load).
-- **`orion-app`** — constellation-mark splash with fade (~2 s), top bar (Import /
+- **`orion-app`** — static constellation-mark splash (~1.1 s), top bar (Import /
   Presets / blue Export CTA), 9-section accordion sidebar, viewport card with
   zoom/pan/split, drag & drop, toasts, bottom status bar and version. The card uses
-  a `#181818` shell (radius 24), a `#131313` inset stage (radius 14) and a thin
-  blue-white comet beam. Rendering runs on a worker thread (`crossbeam-channel`);
-  sliders debounce ~50 ms. Glyphs are shaped once per preview/resize and cached.
+  a `#181818` shell (radius 24), a `#131313` inset stage (radius 14) and quiet
+  hairline rings. Rendering runs on a worker thread (`crossbeam-channel`); sliders
+  debounce ~50 ms. Glyphs are shaped once per preview/resize and cached.
 
 ### Rendering budget
 
@@ -178,16 +178,15 @@ The UI is built to stay quiet when you are not using it:
 
 - The theme is installed once at startup; there is no per-frame theme apply.
 - The render worker wakes the UI only when a fresh frame is ready.
-- An idle or unfocused window requests zero repaints. The border beam animates
-  at a capped 24 fps only while the pointer is over the viewport and the window
-  is focused. Splash animates for its ~2 s lifetime, then stops.
-- Glows and the beam are single vertex-colored triangle meshes, not stacks of
-  translucent circles or thousands of grid strokes.
+- An idle or unfocused window requests zero repaints. There are no ambient
+  animations: the splash is static for ~1.1 s and schedules one wake-up to close.
+- Toasts are static and schedule one wake-up for removal; no fade animation loop.
+- The only continuous work is user input, the 50 ms render debounce, and the
+  worker waking the UI when a fresh preview is ready.
 - The preview caches laid-out galleys and dot positions; split view samples one
-  uploaded source texture.
-- Local Apple Silicon measurement (debug build): GPU device utilization dropped
-  from 83–89% in v0.3.0 to about 16% while hovering the viewport at 24 fps and
-  to 0–1% idle, with the process at ~0% CPU when idle.
+  uploaded source texture. The empty drop zone uses one vertex-colored mesh glow.
+- Local Apple Silicon measurement: GPU device utilization fell from 83–89% in
+  v0.3.0 to 0–1% idle, with the process at 0.0% CPU once the window is idle.
 - **`orion-export`** — static and animated SVG (SMIL), interactive HTML/JS
   (cursor-reactive), truecolor ANSI, GIF89a with LZW (64-color palette, infinite
   loop, scalable), `ffmpeg` wrapper for MP4/WebM, and a `frame_to_rgb` rasterizer.

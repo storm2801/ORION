@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.4.1 — 2026-12-16
+
+### Changed
+- Removed the `.studio` suffix from the header wordmark: the app is now simply **ORION**. Removed the redundant header tagline for a cleaner bar.
+- Removed the animated comet border and the ambient stage wash. The preview card now uses only static `#181818` / `#131313` surfaces with quiet hairline rings.
+- Splash is static for ~1.1 s and schedules a single wake-up to close, instead of rendering a 30 fps fade.
+- Toasts stay static until expiry and schedule one wake-up for removal, instead of running a fade animation loop.
+
+### Performance
+- No animation frames remain. An idle or unfocused window does zero repaints and the process drops to 0.0% CPU.
+- GPU device utilization measured at 0–1% idle, down from 83–89% in v0.3.0.
+- Rendering work is still limited to input, the ~50 ms slider debounce, and worker results; preview glyphs and split-view texture remain cached.
+- App version bumped to `0.4.1`.
+
 ## v0.4.0 — 2026-12-16
 
 ### Changed

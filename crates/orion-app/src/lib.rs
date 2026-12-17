@@ -4,8 +4,8 @@
 //!
 //! Real-time preview, worker-thread rendering, cancel tokens, slider debounce,
 //! drag & drop, split view, presets, splash screen, and wired exporters
-//! (SVG / HTML / GIF / ANSI / MP4 / WebM). Repaints are on demand: the UI
-//! sleeps while idle or unfocused.
+//! (SVG / HTML / GIF / ANSI / MP4 / WebM). Repaints are on demand: static
+//! surfaces are drawn once and the UI sleeps until input or a render lands.
 
 #![warn(clippy::all)]
 
@@ -30,7 +30,7 @@ use orion_export::{
 use rfd::FileDialog;
 use serde::{Deserialize, Serialize};
 
-use crate::fx::{paint_beam, paint_dashed_outline, paint_glow};
+use crate::fx::{paint_dashed_outline, paint_glow};
 use crate::theme::{
     inter, inter_medium, inter_semibold, mono, ACCENT, ACCENT_SOFT, BG, CARD, HAIRLINE, RAISED,
     STAGE, TEXT_MUTED, TEXT_SEC, WHITE,
@@ -103,7 +103,6 @@ pub struct OrionApp {
     fit_image: bool,
     drag_start: Option<egui::Pos2>,
     drag_start_pan: egui::Vec2,
-    beam_active: bool,
 
     // --- worker ---
     job_tx: Sender<RenderJob>,
@@ -203,7 +202,6 @@ impl OrionApp {
             fit_image: true,
             drag_start: None,
             drag_start_pan: egui::vec2(0.0, 0.0),
-            beam_active: false,
             job_tx,
             result_rx,
             cancel: cancel_ui,
@@ -420,65 +418,46 @@ impl OrionApp {
         self.set_dirty();
     }
 
-    /// Splash screen: ORION wordmark on a quiet black canvas with a soft
-    /// blue halo and a thin progress line, fading out after ~2 seconds.
+    /// Splash screen: static ORION wordmark on a quiet black canvas for a
+    /// little over a second. No animation frames: the next paint is scheduled
+    /// once, when the splash is due to close.
     fn splash(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let elapsed = self.splash_start.elapsed().as_secs_f32();
-        let alpha = if elapsed < 0.30 {
-            elapsed / 0.30
-        } else if elapsed < 1.55 {
-            1.0
-        } else if elapsed < 1.95 {
-            (1.95 - elapsed) / 0.40
-        } else {
-            0.0
-        };
-        if alpha <= 0.0 {
+        const SPLASH_HOLD: std::time::Duration = std::time::Duration::from_millis(1100);
+        let elapsed = self.splash_start.elapsed();
+        if elapsed >= SPLASH_HOLD {
             self.splash = false;
             self.status = "Ready. Import an image or drop a file on the viewport.".to_string();
             return;
         }
-        // Only the splash animates; once it ends the app repaints on demand.
-        ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        ctx.request_repaint_after(SPLASH_HOLD - elapsed);
 
         let rect = ui.available_rect_before_wrap();
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 0.0, BG);
 
-        let a = alpha.clamp(0.0, 1.0);
         let center = rect.center();
-
-        // One soft blue halo, barely lifting the black canvas.
-        paint_glow(
-            &painter,
-            center - egui::vec2(0.0, 30.0),
-            300.0,
-            ACCENT,
-            0.16 * a,
-        );
 
         // Constellation brand mark.
         draw_brand_mark(
             &painter,
             center - egui::vec2(0.0, 96.0),
             1.7,
-            fade(WHITE, a),
-            fade(ACCENT_SOFT, a),
+            WHITE,
+            ACCENT_SOFT,
         );
 
         // Wordmark.
-        let ink = fade(WHITE, a);
         let galley =
-            ctx.fonts(|f| f.layout_no_wrap("ORION".to_string(), inter_semibold(46.0), ink));
+            ctx.fonts(|f| f.layout_no_wrap("ORION".to_string(), inter_semibold(46.0), WHITE));
         let word_pos = center - egui::vec2(galley.size().x * 0.5, galley.size().y * 0.5 + 18.0);
-        painter.galley(word_pos, galley, ink);
+        painter.galley(word_pos, galley, WHITE);
 
         painter.text(
             egui::pos2(center.x, center.y + 36.0),
             egui::Align2::CENTER_CENTER,
             "G E N E R A T I V E   A R T   S T U D I O",
             mono(11.0),
-            fade(TEXT_MUTED, a),
+            TEXT_MUTED,
         );
 
         // Loading line.
@@ -487,11 +466,12 @@ impl OrionApp {
             egui::pos2(center.x, rect.bottom() - 56.0),
             egui::vec2(bar_w, 2.0),
         );
-        painter.rect_filled(bar_rect, 1.0, fade(egui::Color32::WHITE, 0.10 * a));
-        let progress = (elapsed / 1.95).clamp(0.0, 1.0);
-        let mut fill = bar_rect;
-        fill.max.x = bar_rect.left() + bar_w * progress;
-        painter.rect_filled(fill, 1.0, fade(ACCENT, a));
+        painter.rect_filled(
+            bar_rect,
+            1.0,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 26),
+        );
+        painter.rect_filled(bar_rect, 1.0, ACCENT);
     }
 
     /// Export the current preview to the format chosen by the user's file
@@ -796,9 +776,8 @@ impl eframe::App for OrionApp {
         self.toasts.retain(|t| t.expires_at > now);
 
         // On-demand repaint scheduling: nothing runs while the window is
-        // idle or unfocused. The border beam animates at a capped 24 fps only
-        // while focused; a pending render wakes us after the debounce; toasts
-        // wake us only for their fade-out window.
+        // idle. A pending render wakes us after the debounce and each toast
+        // schedules exactly one wake-up for its removal.
         if self.dirty {
             let elapsed = self.dirty_at.elapsed();
             let debounce = std::time::Duration::from_millis(50);
@@ -808,25 +787,14 @@ impl eframe::App for OrionApp {
                 );
             }
         }
-        if self.beam_active
-            && !self.exporting
-            && ctx.input(|i| i.viewport().focused.unwrap_or(true))
-        {
-            ctx.request_repaint_after(std::time::Duration::from_millis(41));
-        }
         if let Some(earliest) = self
             .toasts
             .iter()
             .map(|t| t.expires_at.saturating_duration_since(now))
             .min()
         {
-            let until_fade = earliest.saturating_sub(std::time::Duration::from_millis(350));
-            let wait = if until_fade.is_zero() {
-                std::time::Duration::from_millis(33)
-            } else {
-                until_fade
-            };
-            ctx.request_repaint_after(wait);
+            // One wake-up to remove the toast; no fade animation frames.
+            ctx.request_repaint_after(earliest);
         }
     }
 }
@@ -836,12 +804,6 @@ impl OrionApp {
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 0.0);
             self.brand(ui);
-            ui.add_space(14.0);
-            ui.label(
-                egui::RichText::new("Offline generative studio")
-                    .font(inter(13.0))
-                    .color(TEXT_MUTED),
-            );
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(8.0, 0.0);
@@ -870,10 +832,9 @@ impl OrionApp {
         });
     }
 
-    /// Brand: constellation mark + `ORION` wordmark with a muted suffix,
-    /// echoing the Libraries.dev wordmark treatment.
+    /// Brand: constellation mark + plain `ORION` wordmark.
     fn brand(&self, ui: &mut egui::Ui) {
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(128.0, 36.0), egui::Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(84.0, 36.0), egui::Sense::hover());
         let p = ui.painter();
         draw_brand_mark(
             p,
@@ -883,11 +844,9 @@ impl OrionApp {
             ACCENT_SOFT,
         );
         let word = p.layout_no_wrap("ORION".to_string(), inter_medium(15.0), WHITE);
-        let suffix = p.layout_no_wrap(".studio".to_string(), inter(15.0), TEXT_MUTED);
         let x = rect.left() + 32.0;
         let y = rect.center().y - word.size().y * 0.5;
-        p.galley(egui::pos2(x, y), word.clone(), WHITE);
-        p.galley(egui::pos2(x + word.size().x, y), suffix, TEXT_MUTED);
+        p.galley(egui::pos2(x, y), word, WHITE);
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
@@ -1449,22 +1408,14 @@ impl OrionApp {
     }
 
     /// Viewport: quiet black stage with a Libraries.dev gallery card holding
-    /// the aspect-correct preview. The inner stage carries the rotating
-    /// border beam. Supports zoom (wheel), pan (drag), split view and drop.
+    /// the aspect-correct preview. Fully static; no ambient wash or animated
+    /// border. Supports zoom (wheel), pan (drag), split view and drop.
     fn viewport(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let stage = ui.available_rect_before_wrap();
-        let time = ctx.input(|i| i.time) as f32;
         let painter = ui.painter().with_clip_rect(stage);
 
-        // ---- stage background: flat black + one very soft blue wash ----
+        // ---- stage background: flat black, no ambient wash ----
         painter.rect_filled(stage, 0.0, BG);
-        paint_glow(
-            &painter,
-            stage.center(),
-            stage.width().min(stage.height()) * 0.58,
-            ACCENT,
-            0.028,
-        );
 
         // ---- stage interactions (created before the toolbar widgets) ----
         let toolbar = egui::Rect::from_min_max(
@@ -1477,9 +1428,6 @@ impl OrionApp {
             egui::Sense::click_and_drag(),
         );
         let pointer = ctx.pointer_interact_pos();
-        // The beam animates only while the pointer is over the viewport, so
-        // an idle or unfocused window does zero repaints.
-        self.beam_active = self.preview.is_some() && pointer.is_some_and(|p| stage.contains(p));
         let over_toolbar = pointer.is_some_and(|p| toolbar.contains(p));
         if !over_toolbar {
             if bg.drag_started() {
@@ -1751,15 +1699,6 @@ impl OrionApp {
                     clipped.circle_filled(clip.min + *rel, *radius, *color);
                 }
             }
-
-            // ---- rotating border beam around the inner stage ----
-            paint_beam(
-                &painter,
-                inner,
-                14.0,
-                time,
-                if self.dirty { 1.0 } else { 0.86 },
-            );
         } else {
             cache_key = None;
         }
@@ -1852,38 +1791,24 @@ impl OrionApp {
         let painter = ctx.layer_painter(layer);
         let mut y = 56.0 + 66.0;
         for toast in self.toasts.iter().rev().take(4) {
-            let remaining = toast
-                .expires_at
-                .saturating_duration_since(Instant::now())
-                .as_secs_f32();
-            let alpha = (remaining / 0.35).clamp(0.0, 1.0);
-            if alpha <= 0.0 {
-                continue;
-            }
             let font = egui::FontId::proportional(12.5);
-            let text_color = WHITE.linear_multiply(alpha);
-            let galley = ctx.fonts(|f| f.layout_no_wrap(toast.text.clone(), font, text_color));
+            let galley = ctx.fonts(|f| f.layout_no_wrap(toast.text.clone(), font, WHITE));
             let pad = egui::vec2(14.0, 9.0);
             let size = galley.size() + pad * 2.0;
             let rect =
                 egui::Rect::from_min_size(egui::pos2(screen.right() - size.x - 20.0, y), size);
-            let fill =
-                egui::Color32::from_rgba_unmultiplied(0x1F, 0x1F, 0x1F, (245.0 * alpha) as u8);
+            let fill = egui::Color32::from_rgba_unmultiplied(0x1F, 0x1F, 0x1F, 245);
             let stroke = egui::Stroke::new(
                 1.0_f32,
-                egui::Color32::from_rgba_unmultiplied(255, 255, 255, (38.0 * alpha) as u8),
+                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 38),
             );
             painter.rect(rect, egui::Rounding::same(12.0), fill, stroke);
             // accent bullet
-            painter.circle_filled(
-                egui::pos2(rect.left() + 10.0, rect.center().y),
-                2.4,
-                ACCENT.linear_multiply(alpha),
-            );
+            painter.circle_filled(egui::pos2(rect.left() + 10.0, rect.center().y), 2.4, ACCENT);
             painter.galley(
                 egui::pos2(rect.left() + 18.0, rect.top() + pad.y),
                 galley,
-                text_color,
+                WHITE,
             );
             y += size.y + 8.0;
         }
