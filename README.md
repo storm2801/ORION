@@ -36,7 +36,7 @@
    open /Applications/ORION.app
    ```
 
-You will see a dot-matrix **ORION** splash screen (~2 s) and then the studio.
+You will see an animated **ORION** wordmark splash (~2 s) and then the studio.
 
 ### Option B — from source
 
@@ -55,6 +55,7 @@ cargo build --release
 |------|--------|
 | 1. Import | Click **Import** (`Cmd+O`) or drop an image (PNG/JPG/WebP/BMP/GIF) onto the viewport. A procedural source is also available. |
 | 2. Pick a style | Sidebar → **Style**: Classic ASCII, Halftone, Dither, Dot-Grid Warp, Braille, Line Art, Dot-Matrix Text. |
+| 2b. Aspect fit | **Fit grid to image aspect** is on by default: the grid and preview card adapt to the imported image, and the stage shows a beam-framed fitted card. |
 | 3. Tune it | Sliders with ~50 ms debounce: warp (noise/waves/displacement/lens/swirl), brightness, contrast, gamma, sharpen, saturation, threshold, cols/rows, colors. |
 | 4. Presets | **Presets** button (`Cmd+P`): 5 JSON presets ship in `assets/presets/`. Apply one or save your current config under a new name. |
 | 5. Export | **Export** button (`Cmd+E`) or the Export panel: SVG, animated SVG, interactive HTML/JS, GIF, ANSI, MP4, WebM. |

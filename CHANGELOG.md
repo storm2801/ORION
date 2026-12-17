@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.3.0 — 2026-12-16
+
+### Changed
+- New studio UI inspired by libraries.dev: dark `#121212` canvas, rounded panels, pill controls, translucent white borders, Inter-style typography, ambient glow blobs, dot-grid stage and a rotating border beam around the preview card.
+- Header and splash now show a clean typographic **ORION** wordmark with an accent dot. The dot-matrix header logo (`DEUDE`-looking garbled dots) is gone.
+- Preview viewport fits the card to the source image aspect, keeps glyph size proportional to the cell, and supports split view with an aspect-correct preview.
+- Sidebar rebuilt as numbered accordion sections (`01 Source` … `09 Presets`) inside a panel card; presets list restyled as pill rows and Export formats as pill buttons.
+- `Fit grid to image aspect` is now on by default; changing `cols` or importing an image keeps `rows` in sync with the image aspect.
+- Toasts moved below the top bar so they no longer cover the stage toolbar; status line and render summary rewritten in English.
+- App version bumped to `0.3.0`.
+
 ## v0.2.0 — 2026-12-16
 
 ### Added

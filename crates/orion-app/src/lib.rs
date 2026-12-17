@@ -5,6 +5,7 @@
 
 #![warn(clippy::all)]
 
+mod fx;
 mod theme;
 
 use std::fs;
@@ -25,7 +26,8 @@ use orion_export::{
 use rfd::FileDialog;
 use serde::{Deserialize, Serialize};
 
-use crate::theme::{apply_theme, ACCENT, BG, BORDER, TEXT_SEC, WHITE};
+use crate::fx::{paint_ambient, paint_beam, paint_dashed_outline, paint_glow};
+use crate::theme::{apply_theme, ACCENT, BG, BORDER, PANEL, STAGE, TEXT_MUTED, TEXT_SEC, WHITE};
 
 /// User-serializable preset: a name + a full render config.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,6 +68,7 @@ pub struct OrionApp {
     split_view: bool,
     zoom: f32,
     pan: egui::Vec2,
+    fit_image: bool,
     drag_start: Option<egui::Pos2>,
     drag_start_pan: egui::Vec2,
 
@@ -90,6 +93,7 @@ pub struct OrionApp {
     // --- presets ---
     presets: Vec<Preset>,
     preset_open: bool,
+    preset_name: String,
 
     // --- splash screen ---
     splash: bool,
@@ -137,8 +141,15 @@ impl OrionApp {
 
         let presets = Self::load_presets();
 
+        let mut config = Config::default();
+        config.source = Source::Procedural(orion_core::config::Procedural {
+            kind: orion_core::config::ProceduralKind::Circles,
+            width: 640,
+            height: 480,
+            seed: 3,
+        });
         let mut app = Self {
-            config: Config::default(),
+            config,
             source_image: None,
             source_color: None,
             source_path_display: String::new(),
@@ -146,6 +157,7 @@ impl OrionApp {
             split_view: false,
             zoom: 1.0,
             pan: egui::vec2(0.0, 0.0),
+            fit_image: true,
             drag_start: None,
             drag_start_pan: egui::vec2(0.0, 0.0),
             job_tx,
@@ -164,11 +176,43 @@ impl OrionApp {
             export_format: String::new(),
             presets,
             preset_open: false,
+            preset_name: String::new(),
             splash: true,
             splash_start: Instant::now(),
         };
+        app.sync_rows_to_aspect();
+        // Optional CLI argument: `orion <image>` opens that image directly.
+        if let Some(arg) = std::env::args_os().nth(1) {
+            let path = PathBuf::from(arg);
+            if path.is_file() {
+                app.load_path(path);
+            }
+        }
         app.request_render();
         app
+    }
+
+    /// Width / height of the current source (image or procedural canvas).
+    fn source_aspect(&self) -> f32 {
+        match &self.config.source {
+            Source::Image(img) => {
+                let (w, h) = img.dimensions();
+                w.max(1) as f32 / h.max(1) as f32
+            }
+            Source::Procedural(p) => p.width.max(1) as f32 / p.height.max(1) as f32,
+            Source::Path(_) => self.config.cols.max(1) as f32 / self.config.rows.max(1) as f32,
+        }
+    }
+
+    /// Keep the preview grid in the source's aspect ratio: derive `rows`
+    /// from `cols` so cells stay square and the image is never stretched.
+    fn sync_rows_to_aspect(&mut self) {
+        let aspect = self.source_aspect();
+        if !aspect.is_finite() || aspect <= 0.0 {
+            return;
+        }
+        let rows = (self.config.cols as f32 / aspect).round() as i64;
+        self.config.rows = rows.clamp(4, 800) as u32;
     }
 
     /// Whether the app runs from a bundled `.app` (Contents/MacOS/orion).
@@ -282,7 +326,7 @@ impl OrionApp {
             self.preview = Some(result.output);
             if let Some(o) = &self.preview {
                 self.status = format!(
-                    "Render: {} ms | glifos={} puntos={}",
+                    "Rendered in {} ms · {} glyphs · {} dots",
                     o.render_ms as i32, o.chars, o.dots
                 );
             }
@@ -324,6 +368,9 @@ impl OrionApp {
         self.source_path_display = path.display().to_string();
         self.status = format!("Loaded: {} ({}x{})", path.display(), w, h);
         self.push_toast(format!("Imported: {}", path.display()));
+        if self.fit_image {
+            self.sync_rows_to_aspect();
+        }
         self.set_dirty();
     }
 
@@ -333,19 +380,23 @@ impl OrionApp {
         f.linear_multiply(level.clamp(0.0, 1.0))
     }
 
-    /// Paint the source image as colored blocks on `rect` (no texture management).
+    /// Paint the source image as average-color blocks fitted to `rect`.
     fn paint_source_blocks(
         &self,
         painter: &egui::Painter,
         rect: egui::Rect,
         color: &egui::ColorImage,
     ) {
-        let cols = 40u32;
-        let rows = 30u32;
         let sw = color.width() as f32;
         let sh = color.height() as f32;
+        if sw <= 0.0 || sh <= 0.0 || rect.width() <= 0.0 || rect.height() <= 0.0 {
+            return;
+        }
+        let cols = 64u32;
+        let rows = ((cols as f32 * sh / sw).round() as u32).clamp(4, 240);
         let cw = rect.width() / cols as f32;
         let ch = rect.height() / rows as f32;
+        let clipped = painter.with_clip_rect(rect);
         for cy in 0..rows {
             for cx in 0..cols {
                 let x0 = (cx as f32 / cols as f32 * sw) as usize;
@@ -371,10 +422,10 @@ impl OrionApp {
                     continue;
                 }
                 let col = egui::Color32::from_rgb((r / n) as u8, (g / n) as u8, (b / n) as u8);
-                painter.rect_filled(
-                    egui::Rect::from_min_max(
+                clipped.rect_filled(
+                    egui::Rect::from_min_size(
                         rect.min + egui::vec2(cx as f32 * cw, cy as f32 * ch),
-                        rect.min + egui::vec2((cx + 1) as f32 * cw, (cy + 1) as f32 * ch),
+                        egui::vec2(cw + 0.5, ch + 0.5),
                     ),
                     0.0,
                     col,
@@ -383,14 +434,14 @@ impl OrionApp {
         }
     }
 
-    /// Splash screen: dot-matrix ORION logo on the brand background, fading in
+    /// Splash screen: clean ORION wordmark on an ambient glow, fading in
     /// and out over ~2 seconds, then revealing the studio.
     fn splash(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let elapsed = self.splash_start.elapsed().as_secs_f32();
-        // fade in 0.4s, hold 1.2s, fade out 0.4s
-        let alpha = if elapsed < 0.4 {
-            elapsed / 0.4
-        } else if elapsed < 1.6 {
+        // fade in 0.35s, hold 1.25s, fade out 0.4s
+        let alpha = if elapsed < 0.35 {
+            elapsed / 0.35
+        } else if elapsed < 1.60 {
             1.0
         } else if elapsed < 2.0 {
             (2.0 - elapsed) / 0.4
@@ -405,58 +456,87 @@ impl OrionApp {
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
 
         let rect = ui.available_rect_before_wrap();
-        let painter = ui.painter();
+        let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 0.0, BG);
 
-        // Dot-matrix ORION logo (matches header glyph).
-        let patterns: &[&[u32; 5]] = &[
-            &[0b11110, 0b10001, 0b10001, 0b10001, 0b11110], // O
-            &[0b11110, 0b10000, 0b11110, 0b10000, 0b11110], // R
-            &[0b10001, 0b10001, 0b10001, 0b10001, 0b11111], // I
-            &[0b11110, 0b10001, 0b10001, 0b10001, 0b11110], // O
-            &[0b11110, 0b10010, 0b10100, 0b11000, 0b11111], // N
-        ];
-        let dot: f32 = 12.0;
-        let gap: f32 = 3.0;
-        let row_h = dot + gap;
-        let total_w = 5.0 * (5.0 * dot + 4.0 * gap + 20.0);
-        let total_h = 5.0 * row_h;
-        let cx = rect.center().x - total_w / 2.0;
-        let cy = rect.center().y - total_h / 2.0 - 20.0;
+        let a = alpha.clamp(0.0, 1.0);
+        let center = rect.center();
 
-        for (ci, pat) in patterns.iter().enumerate() {
-            let ox = cx + ci as f32 * (5.0 * dot + 4.0 * gap + 20.0);
-            for row in 0..5 {
-                let bits = pat[row];
-                for col in 0..5 {
-                    if bits & (1 << (4 - col)) != 0 {
-                        let pos =
-                            egui::pos2(ox + col as f32 * (dot + gap), cy + row as f32 * row_h);
-                        let colr = ACCENT.linear_multiply(alpha.clamp(0.0, 1.0));
-                        painter.circle_filled(pos, dot / 2.0 * alpha, colr);
-                    }
-                }
-            }
+        // Ambient wash + central glow.
+        paint_ambient(&painter, rect, elapsed, 0.55 * a);
+        paint_glow(
+            &painter,
+            center,
+            rect.width().min(rect.height()) * 0.55,
+            ACCENT,
+            0.07 * a,
+        );
+
+        // Animated orbit ring around the wordmark.
+        let spin = elapsed * 0.9;
+        let ring_r = 96.0 + 4.0 * (elapsed * 2.4).sin();
+        let ring_pts: Vec<egui::Pos2> = (0..=72)
+            .map(|i| {
+                let ang = i as f32 / 72.0 * std::f32::consts::TAU;
+                center + egui::vec2(ang.cos() * ring_r * 1.9, ang.sin() * ring_r * 0.62)
+            })
+            .collect();
+        for (i, pair) in ring_pts.windows(2).enumerate() {
+            let t = i as f32 / 72.0;
+            let hue = (t * 1.5 - spin * 0.2).rem_euclid(1.0);
+            let col = fx::hsv(hue, 0.7, 1.0);
+            let fade = (0.5 + 0.5 * (t * std::f32::consts::TAU * 3.0 - spin * 2.2).sin())
+                * (t * std::f32::consts::PI).sin();
+            let ca = (90.0 * fade * a) as u8;
+            painter.line_segment(
+                [pair[0], pair[1]],
+                egui::Stroke::new(
+                    1.6_f32,
+                    egui::Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), ca),
+                ),
+            );
         }
 
-        let title_color = WHITE.linear_multiply(alpha.clamp(0.0, 1.0));
+        // Wordmark, with a slight glow behind it.
+        paint_glow(&painter, center, 150.0, ACCENT, 0.07 * a);
+        let ink = WHITE.linear_multiply(a);
+        let word_size = 58.0;
+        let word = "ORION";
+        let font = egui::FontId::proportional(word_size);
+        let galley = ctx.fonts(|f| f.layout_no_wrap(word.to_string(), font.clone(), ink));
+        let word_pos = center - egui::vec2(galley.size().x * 0.5, galley.size().y * 0.5 + 6.0);
+        // soft double-paint for weight
+        painter.galley(word_pos + egui::vec2(0.7, 0.0), galley.clone(), ink);
+        painter.galley(word_pos, galley.clone(), ink);
+        // accent dot after the wordmark
+        let dot_center = word_pos + egui::vec2(galley.size().x + 10.0, galley.size().y * 0.68);
+        paint_glow(&painter, dot_center, 22.0, ACCENT, 0.35 * a);
+        painter.circle_filled(dot_center, 5.0 * a, ACCENT.linear_multiply(a));
+
+        let tag = "G E N E R A T I V E   A R T   S T U D I O";
         painter.text(
-            egui::pos2(rect.center().x, cy + total_h + 40.0),
+            egui::pos2(center.x, center.y + 74.0),
             egui::Align2::CENTER_CENTER,
-            "ORION",
-            egui::FontId::new(40.0, egui::FontFamily::Proportional),
-            title_color,
+            tag,
+            egui::FontId::monospace(11.0),
+            TEXT_SEC.linear_multiply(a),
         );
 
-        let hint = "offline · dark editorial · generative art";
-        let hint_col = TEXT_SEC.linear_multiply(alpha.clamp(0.0, 1.0));
-        painter.text(
-            egui::pos2(rect.center().x, rect.bottom() - 40.0),
-            egui::Align2::CENTER_CENTER,
-            hint,
-            egui::FontId::new(14.0, egui::FontFamily::Monospace),
-            hint_col,
+        // Loading hairline at the bottom.
+        let bar_w = 180.0;
+        let bar_rect = egui::Rect::from_center_size(
+            egui::pos2(center.x, rect.bottom() - 54.0),
+            egui::vec2(bar_w, 2.0),
         );
+        painter.rect_filled(
+            bar_rect,
+            1.0,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 18),
+        );
+        let progress = (elapsed / 2.0).clamp(0.0, 1.0);
+        let mut fill = bar_rect;
+        fill.max.x = bar_rect.left() + bar_w * progress;
+        painter.rect_filled(fill, 1.0, ACCENT.linear_multiply(a));
     }
 
     /// Export the current preview to the format chosen by the user's file
@@ -577,6 +657,9 @@ impl OrionApp {
 
     fn apply_preset(&mut self, preset: &Preset) {
         self.config = preset.config.clone();
+        if self.fit_image {
+            self.sync_rows_to_aspect();
+        }
         self.status = format!("Preset applied: {}", preset.name);
         self.push_toast(format!("Preset: {}", preset.name));
         self.set_dirty();
@@ -663,34 +746,94 @@ impl eframe::App for OrionApp {
         }
 
         let top_h = 56.0;
-        let bottom_h = 34.0;
-        let sidebar_w = 280.0;
+        let bottom_h = 30.0;
+        let sidebar_w = 304.0;
+        let hair = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 10);
 
         // ---- top bar ----
         egui::TopBottomPanel::top("top_bar")
-            .min_height(top_h)
+            .exact_height(top_h)
+            .frame(
+                egui::Frame::none()
+                    .fill(BG)
+                    .inner_margin(egui::Margin::symmetric(18.0, 0.0)),
+            )
             .show(ctx, |ui| {
                 self.top_bar(ui);
+                let r = ui.max_rect();
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(r.left() - 18.0, r.bottom() + 1.0),
+                        egui::pos2(r.right() + 18.0, r.bottom() + 1.0),
+                    ],
+                    egui::Stroke::new(1.0_f32, hair),
+                );
             });
 
         // ---- bottom bar ----
         egui::TopBottomPanel::bottom("bottom_bar")
-            .min_height(bottom_h)
+            .exact_height(bottom_h)
+            .frame(
+                egui::Frame::none()
+                    .fill(BG)
+                    .inner_margin(egui::Margin::symmetric(18.0, 0.0)),
+            )
             .show(ctx, |ui| {
                 self.bottom_bar(ui);
             });
 
         // ---- side + center ----
         egui::SidePanel::left("sidebar")
-            .default_width(sidebar_w)
-            .min_width(sidebar_w)
+            .exact_width(sidebar_w)
+            .resizable(false)
+            .frame(egui::Frame::none().fill(BG).inner_margin(egui::Margin {
+                left: 14.0,
+                right: 10.0,
+                top: 10.0,
+                bottom: 10.0,
+            }))
             .show(ctx, |ui| {
                 self.sidebar(ui);
             });
 
-        egui::CentralPanel::default().show(ctx, |ui| {
-            self.viewport(ui, ctx);
-        });
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(BG).inner_margin(egui::Margin {
+                left: 4.0,
+                right: 14.0,
+                top: 0.0,
+                bottom: 10.0,
+            }))
+            .show(ctx, |ui| {
+                self.viewport(ui, ctx);
+            });
+
+        // floating presets window
+        if self.preset_open {
+            let mut open = self.preset_open;
+            egui::Window::new("Presets")
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::RIGHT_TOP, [-18.0, 64.0])
+                .frame(
+                    egui::Frame::window(&ctx.style())
+                        .fill(egui::Color32::from_rgb(0x1C, 0x1C, 0x1C))
+                        .rounding(egui::Rounding::same(16.0))
+                        .inner_margin(egui::Margin::same(14.0))
+                        .stroke(egui::Stroke::new(
+                            1.0_f32,
+                            egui::Color32::from_rgb(0x30, 0x30, 0x30),
+                        )),
+                )
+                .show(ctx, |ui| {
+                    ui.set_width(248.0);
+                    self.presets_ui(ui);
+                });
+            self.preset_open = open;
+        }
+
+        // floating toasts
+        self.paint_toasts(ctx);
 
         // prune toasts
         self.toasts.retain(|t| t.expires_at > Instant::now());
@@ -699,229 +842,423 @@ impl eframe::App for OrionApp {
 
 impl OrionApp {
     fn top_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.style_mut().spacing.item_spacing = egui::vec2(16.0, 0.0);
-            self.logo(ui);
-            ui.separator();
+        ui.horizontal_centered(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 0.0);
+            self.brand(ui);
+            ui.add_space(12.0);
+            let (sep, _) = ui.allocate_exact_size(egui::vec2(1.0, 22.0), egui::Sense::hover());
+            ui.painter().rect_filled(sep, 0.0, BORDER);
+            ui.add_space(10.0);
 
-            ui.style_mut().spacing.button_padding = egui::vec2(10.0, 6.0);
-            if ui.button("Import").clicked() {
+            if pill_button(ui, "Import", false, false)
+                .on_hover_text("Import an image  ⌘O")
+                .clicked()
+            {
                 self.pick_and_load();
             }
-            if ui.button("Presets").clicked() {
+            if pill_button(ui, "Presets", self.preset_open, false)
+                .on_hover_text("Browse and save presets  ⌘P")
+                .clicked()
+            {
                 self.preset_open = !self.preset_open;
             }
-            if ui.button("Export").clicked() {
+            if pill_button(ui, "Export", false, true)
+                .on_hover_text("Export the preview  ⌘E")
+                .clicked()
+            {
                 self.export_current(ui.ctx());
             }
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(format!("{:.0} FPS", self.fps));
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 0.0);
+                chip(ui, concat!("v", env!("CARGO_PKG_VERSION")));
+                chip(ui, &format!("{:.0} FPS", self.fps));
                 let ms = if self.fps > 0.0 {
                     1000.0 / self.fps
                 } else {
                     0.0
                 };
-                ui.label(format!("{:.1} ms/frame", ms));
-                ui.separator();
-                ui.label(egui::RichText::new("ORION").color(WHITE).strong());
+                chip(ui, &format!("{:.1} ms/frame", ms));
+
+                // live status dot
+                let (dot_rect, _) =
+                    ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                let c = dot_rect.center();
+                let now = ui.ctx().input(|i| i.time) as f32;
+                let pulse = 0.6 + 0.4 * (now * 3.0).sin();
+                paint_glow(ui.painter(), c, 8.0, ACCENT, 0.20 * pulse);
+                ui.painter().circle_filled(c, 2.6, ACCENT);
+                let label = if self.dirty { "rendering" } else { "ready" };
+                ui.label(egui::RichText::new(label).size(12.0).color(TEXT_SEC));
             });
         });
     }
 
-    /// Dot-matrix ORION logo in the header.
-    fn logo(&self, ui: &mut egui::Ui) {
-        let patterns: &[&[u32; 5]] = &[
-            &[0b11110, 0b10001, 0b10001, 0b10001, 0b11110], // O
-            &[0b11110, 0b10000, 0b11110, 0b10000, 0b11110], // R
-            &[0b10001, 0b10001, 0b10001, 0b10001, 0b11111], // I
-            &[0b11110, 0b10001, 0b10001, 0b10001, 0b11110], // O
-            &[0b11110, 0b10010, 0b10100, 0b11000, 0b11111], // N
-        ];
-        let dot: f32 = 5.0;
-        let gap: f32 = 2.0;
-        let row_h = dot + gap;
-        let x = ui.cursor().min.x;
-        let y = ui.cursor().min.y;
-        for (ci, pat) in patterns.iter().enumerate() {
-            let cx = x + ci as f32 * (5.0 * dot + 4.0 * gap + 10.0);
-            for row in 0..5 {
-                let bits = pat[row];
-                for col in 0..5 {
-                    if bits & (1 << (4 - col)) != 0 {
-                        let pos = egui::pos2(cx + col as f32 * (dot + gap), y + row as f32 * row_h);
-                        ui.painter().circle_filled(pos, dot / 2.0, ACCENT);
-                    }
-                }
-            }
-        }
-        let total_w = 5.0 * (5.0 * dot + 4.0 * gap + 10.0);
-        ui.advance_cursor_after_rect(egui::Rect::from_min_size(
-            egui::pos2(x, y),
-            egui::vec2(total_w, 5.0 * row_h),
-        ));
-        ui.label(
-            egui::RichText::new("ORION")
-                .color(WHITE)
-                .strong()
-                .size(18.0),
+    /// Clean ORION wordmark with an accent dot (replaces the old dot logo).
+    fn brand(&self, ui: &mut egui::Ui) {
+        let font = egui::FontId::proportional(19.0);
+        let galley = ui
+            .painter()
+            .layout_no_wrap("ORION".to_string(), font, WHITE);
+        let w = galley.size().x + 30.0;
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 40.0), egui::Sense::hover());
+        let origin = egui::pos2(rect.left(), rect.center().y - galley.size().y * 0.5 - 1.0);
+        let p = ui.painter();
+        // double stamp for a heavier weight
+        p.galley(origin + egui::vec2(0.6, 0.0), galley.clone(), WHITE);
+        p.galley(origin, galley.clone(), WHITE);
+        let dot = egui::pos2(
+            origin.x + galley.size().x + 13.0,
+            origin.y + galley.size().y * 0.72,
         );
+        paint_glow(p, dot, 9.0, ACCENT, 0.32);
+        p.circle_filled(dot, 2.4, ACCENT);
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
-        ui.vertical(|ui| {
-            ui.heading("ORION");
-            ui.separator();
+        // hairline on the panel's right edge
+        let panel_rect = ui.max_rect();
+        ui.painter().line_segment(
+            [
+                egui::pos2(panel_rect.right() + 10.0, panel_rect.top() - 10.0),
+                egui::pos2(panel_rect.right() + 10.0, panel_rect.bottom() + 10.0),
+            ],
+            egui::Stroke::new(
+                1.0_f32,
+                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 10),
+            ),
+        );
 
-            // 1. Source
-            egui::CollapsingHeader::new("1. Source")
-                .default_open(true)
-                .show(ui, |ui| {
-                    ui.label("Drop an image on the viewport or use Import.");
-                    ui.horizontal(|ui| {
-                        ui.label("Path:");
-                        ui.text_edit_singleline(&mut self.source_path_display);
-                        if ui.button("Open").clicked() && !self.source_path_display.is_empty() {
-                            self.load_path(std::path::PathBuf::from(&self.source_path_display));
-                        }
-                    });
-                    if self.source_image.is_some() {
-                        ui.label("Procedural source is disabled while an image is loaded.");
-                    }
-                });
-
-            // 2. Style
-            egui::CollapsingHeader::new("2. Style")
-                .default_open(true)
-                .show(ui, |ui| {
-                    let style_text = format!("{:?}", self.config.style);
-                    egui::ComboBox::from_label("Style")
-                        .selected_text(style_text)
-                        .show_ui(ui, |ui| {
-                            ui.set_min_width(120.0);
-                            ui.selectable_value(
-                                &mut self.config.style,
-                                Style::Ascii,
-                                "Classic ASCII",
-                            );
-                            ui.selectable_value(
-                                &mut self.config.style,
-                                Style::Halftone,
-                                "Halftone",
-                            );
-                            ui.selectable_value(&mut self.config.style, Style::Dither, "Dither");
-                            ui.selectable_value(
-                                &mut self.config.style,
-                                Style::DotGridWarp,
-                                "Dot-Grid Warp",
-                            );
-                            ui.selectable_value(&mut self.config.style, Style::Braille, "Braille");
-                            ui.selectable_value(&mut self.config.style, Style::LineArt, "Line Art");
-                            ui.selectable_value(
-                                &mut self.config.style,
-                                Style::DotMatrixText,
-                                "Dot-Matrix Text",
-                            );
-                        });
-                    ui.label("Grid:");
-                    if ui
-                        .add(egui::Slider::new(&mut self.config.cols, 10..=200).text("cols"))
-                        .changed()
-                    {
-                        self.set_dirty();
-                    }
-                    if ui
-                        .add(egui::Slider::new(&mut self.config.rows, 10..=120).text("rows"))
-                        .changed()
-                    {
-                        self.set_dirty();
-                    }
-                });
-
-            // 3. Image adjustments
-            egui::CollapsingHeader::new("3. Image Adjustments")
-                .default_open(true)
-                .show(ui, |ui| {
-                    self.image_adjusts(ui);
-                });
-
-            // 4. Warp / procedural
-            egui::CollapsingHeader::new("4. Warp / Procedural")
-                .default_open(true)
-                .show(ui, |ui| {
-                    self.warp_ui(ui);
-                });
-
-            // 5. Animation
-            egui::CollapsingHeader::new("5. Animation")
-                .default_open(true)
-                .show(ui, |ui| {
-                    self.animation_ui(ui);
-                });
-
-            // 6. 3D
-            egui::CollapsingHeader::new("6. 3D")
-                .default_open(true)
-                .show(ui, |ui| {
-                    self.camera_ui(ui);
-                    ui.separator();
-                    ui.label("Note: Path → 3D render (sphere). Image → 2D styles.");
-                });
-
-            // 7. Post-FX
-            egui::CollapsingHeader::new("7. Post-FX")
-                .default_open(true)
-                .show(ui, |ui| {
-                    self.post_ui(ui);
-                });
-
-            // 8. Export
-            egui::CollapsingHeader::new("8. Export")
-                .default_open(true)
-                .show(ui, |ui| {
-                    self.export_ui(ui);
-                });
-
-            // 9. Presets
-            egui::CollapsingHeader::new("9. Presets")
-                .default_open(self.preset_open)
-                .show(ui, |ui| {
-                    self.presets_ui(ui);
-                });
-
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-                ui.separator();
-                ui.label(
-                    egui::RichText::new("ORION · offline · dark editorial")
-                        .size(10.0)
-                        .color(TEXT_SEC),
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("Controls")
+                    .size(15.0)
+                    .strong()
+                    .color(WHITE),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(46.0, 20.0), egui::Sense::hover());
+                let p = ui.painter();
+                p.rect(
+                    rect,
+                    egui::Rounding::same(10.0),
+                    egui::Color32::from_rgba_unmultiplied(154, 212, 255, 20),
+                    egui::Stroke::new(
+                        1.0_f32,
+                        egui::Color32::from_rgba_unmultiplied(154, 212, 255, 64),
+                    ),
+                );
+                p.text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "LIVE",
+                    egui::FontId::monospace(9.0),
+                    ACCENT,
                 );
             });
         });
+        ui.label(
+            egui::RichText::new("Offline generative-art studio")
+                .size(11.0)
+                .color(TEXT_MUTED),
+        );
+        ui.add_space(8.0);
+
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                egui::Frame::none()
+                    .fill(PANEL)
+                    .rounding(egui::Rounding::same(16.0))
+                    .stroke(egui::Stroke::new(
+                        1.0_f32,
+                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 10),
+                    ))
+                    .inner_margin(egui::Margin::same(12.0))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 7.0;
+
+                        // 01. Source
+                        section(ui, "sec-source", "01", "Source", true, |ui| {
+                            let loaded = self.source_image.is_some();
+                            ui.label(
+                                egui::RichText::new(if loaded {
+                                    "Image loaded. Drop another file on the stage to replace it."
+                                } else {
+                                    "Drop an image on the stage or import a file."
+                                })
+                                .size(11.5)
+                                .color(TEXT_SEC),
+                            );
+                            ui.horizontal(|ui| {
+                                if pill_button(ui, "Import image…", false, false).clicked() {
+                                    self.pick_and_load();
+                                }
+                                if loaded && pill_button(ui, "Procedural", false, false).clicked() {
+                                    self.config.source = Source::Procedural(
+                                        orion_core::config::Procedural::default(),
+                                    );
+                                    self.source_image = None;
+                                    self.source_color = None;
+                                    self.source_path_display.clear();
+                                    if self.fit_image {
+                                        self.sync_rows_to_aspect();
+                                    }
+                                    self.set_dirty();
+                                }
+                            });
+                        });
+
+                        // 02. Style
+                        section(ui, "sec-style", "02", "Style", true, |ui| {
+                            let style_text = style_label(self.config.style);
+                            egui::ComboBox::from_id_salt("style_combo")
+                                .width(ui.available_width())
+                                .selected_text(
+                                    egui::RichText::new(style_text).size(12.5).color(WHITE),
+                                )
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(
+                                        &mut self.config.style,
+                                        Style::Ascii,
+                                        "Classic ASCII",
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.config.style,
+                                        Style::Halftone,
+                                        "Halftone",
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.config.style,
+                                        Style::Dither,
+                                        "Dither",
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.config.style,
+                                        Style::DotGridWarp,
+                                        "Dot-Grid Warp",
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.config.style,
+                                        Style::Braille,
+                                        "Braille",
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.config.style,
+                                        Style::LineArt,
+                                        "Line Art",
+                                    );
+                                    ui.selectable_value(
+                                        &mut self.config.style,
+                                        Style::DotMatrixText,
+                                        "Dot-Matrix Text",
+                                    );
+                                });
+
+                            let mut cols_changed = false;
+                            if ui
+                                .add(
+                                    egui::Slider::new(&mut self.config.cols, 10..=240).text("cols"),
+                                )
+                                .changed()
+                            {
+                                cols_changed = true;
+                            }
+                            let rows_changed = ui
+                                .add(egui::Slider::new(&mut self.config.rows, 8..=320).text("rows"))
+                                .changed();
+                            if rows_changed {
+                                self.fit_image = false;
+                            }
+                            if self.fit_image && cols_changed {
+                                self.sync_rows_to_aspect();
+                            }
+                            let mut fit = self.fit_image;
+                            if ui
+                                .checkbox(
+                                    &mut fit,
+                                    egui::RichText::new("Fit grid to image aspect").size(12.0),
+                                )
+                                .changed()
+                            {
+                                self.fit_image = fit;
+                                if fit {
+                                    self.sync_rows_to_aspect();
+                                }
+                            }
+                            if cols_changed || rows_changed {
+                                self.set_dirty();
+                            }
+
+                            ui.add_space(2.0);
+                            ui.horizontal(|ui| {
+                                ui.label(egui::RichText::new("Ink").size(11.5).color(TEXT_MUTED));
+                                if ui
+                                    .color_edit_button_srgb(&mut self.config.fg_color)
+                                    .changed()
+                                {
+                                    self.set_dirty();
+                                }
+                                ui.label(
+                                    egui::RichText::new("Canvas").size(11.5).color(TEXT_MUTED),
+                                );
+                                if ui
+                                    .color_edit_button_srgb(&mut self.config.bg_color)
+                                    .changed()
+                                {
+                                    self.set_dirty();
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                let mut cs = self.config.char_set;
+                                egui::ComboBox::from_id_salt("charset_combo")
+                                    .width(112.0)
+                                    .selected_text(
+                                        egui::RichText::new(charset_label(cs)).size(12.0),
+                                    )
+                                    .show_ui(ui, |ui| {
+                                        for c in [
+                                            orion_core::config::CharSet::Standard,
+                                            orion_core::config::CharSet::Dense,
+                                            orion_core::config::CharSet::Braille,
+                                            orion_core::config::CharSet::DotMatrix,
+                                        ] {
+                                            ui.selectable_value(&mut cs, c, charset_label(c));
+                                        }
+                                    });
+                                if cs != self.config.char_set {
+                                    self.config.char_set = cs;
+                                    self.set_dirty();
+                                }
+                                if ui
+                                    .checkbox(
+                                        &mut self.config.invert,
+                                        egui::RichText::new("Invert").size(12.0),
+                                    )
+                                    .changed()
+                                {
+                                    self.set_dirty();
+                                }
+                            });
+                        });
+
+                        // 03. Image adjustments
+                        section(ui, "sec-image", "03", "Image Adjustments", true, |ui| {
+                            self.image_adjusts(ui);
+                        });
+
+                        // 04. Warp / procedural
+                        section(ui, "sec-warp", "04", "Warp / Procedural", false, |ui| {
+                            self.warp_ui(ui);
+                        });
+
+                        // 05. Animation
+                        section(ui, "sec-anim", "05", "Animation", false, |ui| {
+                            self.animation_ui(ui);
+                        });
+
+                        // 06. 3D
+                        section(ui, "sec-3d", "06", "3D", false, |ui| {
+                            self.camera_ui(ui);
+                            ui.add_space(2.0);
+                            ui.label(
+                                egui::RichText::new(
+                                    "Note: Path → 3D render (sphere). Image → 2D styles.",
+                                )
+                                .size(11.0)
+                                .color(TEXT_MUTED),
+                            );
+                        });
+
+                        // 07. Post-FX
+                        section(ui, "sec-post", "07", "Post-FX", false, |ui| {
+                            self.post_ui(ui);
+                        });
+
+                        // 08. Export
+                        section(ui, "sec-export", "08", "Export", true, |ui| {
+                            self.export_ui(ui);
+                        });
+
+                        // 09. Presets
+                        section(ui, "sec-presets", "09", "Presets", true, |ui| {
+                            self.presets_ui(ui);
+                        });
+                    });
+
+                ui.add_space(10.0);
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        egui::RichText::new("ORION · offline · generative art")
+                            .size(10.0)
+                            .color(TEXT_MUTED),
+                    );
+                });
+            });
     }
 
     fn presets_ui(&mut self, ui: &mut egui::Ui) {
-        ui.label(format!("{} presets in assets/presets/", self.presets.len()));
-        ui.separator();
+        ui.label(
+            egui::RichText::new(format!("{} presets available", self.presets.len()))
+                .size(11.0)
+                .color(TEXT_MUTED),
+        );
+        ui.add_space(2.0);
         for preset in self.presets.clone() {
-            ui.horizontal(|ui| {
-                if ui.button(&preset.name).clicked() {
-                    self.apply_preset(&preset);
-                }
-                ui.label(egui::RichText::new("apply").small().color(TEXT_SEC));
-            });
+            let (rect, resp) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::click());
+            let hovered = resp.hovered();
+            let p = ui.painter();
+            p.rect(
+                rect,
+                egui::Rounding::same(9.0),
+                if hovered {
+                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 18)
+                } else {
+                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 7)
+                },
+                egui::Stroke::new(
+                    1.0_f32,
+                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 12),
+                ),
+            );
+            p.text(
+                rect.left_center() + egui::vec2(10.0, 0.0),
+                egui::Align2::LEFT_CENTER,
+                &preset.name,
+                egui::FontId::proportional(12.5),
+                if hovered {
+                    WHITE
+                } else {
+                    egui::Color32::from_rgb(0xD8, 0xD8, 0xD8)
+                },
+            );
+            p.text(
+                rect.right_center() - egui::vec2(10.0, 0.0),
+                egui::Align2::RIGHT_CENTER,
+                "apply",
+                egui::FontId::monospace(10.0),
+                TEXT_MUTED,
+            );
+            if resp.clicked() {
+                self.apply_preset(&preset);
+            }
+            ui.add_space(2.0);
         }
-        ui.separator();
-        ui.horizontal(|ui| {
-            ui.label("Save current as:");
-            let mut new_name = String::new();
-            if ui.text_edit_singleline(&mut new_name).lost_focus() && !new_name.trim().is_empty() {
-                self.save_current_as_preset(new_name.trim().to_string());
-            }
-            if ui.button("save").clicked() && !new_name.trim().is_empty() {
-                self.save_current_as_preset(new_name.trim().to_string());
-            }
-        });
+        ui.add_space(4.0);
+        let edit = egui::TextEdit::singleline(&mut self.preset_name)
+            .hint_text("Save current as…")
+            .desired_width(f32::INFINITY);
+        let resp = ui.add(edit);
+        let entered = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if (entered || pill_button(ui, "Save preset", false, true).clicked())
+            && !self.preset_name.trim().is_empty()
+        {
+            let name = self.preset_name.trim().to_string();
+            self.preset_name.clear();
+            self.save_current_as_preset(name);
+        }
     }
 
     fn image_adjusts(&mut self, ui: &mut egui::Ui) {
@@ -1135,40 +1472,35 @@ impl OrionApp {
     }
 
     fn export_ui(&mut self, ui: &mut egui::Ui) {
-        ui.label("Format:");
-        if ui.button("SVG static").clicked() {
-            self.export_format = "svg".to_string();
-            self.export_current(ui.ctx());
-        }
-        if ui.button("SVG animated").clicked() {
-            self.export_format = "svg-animated".to_string();
-            self.export_current(ui.ctx());
-        }
-        if ui.button("Interactive HTML").clicked() {
-            self.export_format = "html".to_string();
-            self.export_current(ui.ctx());
-        }
-        if ui.button("GIF").clicked() {
-            self.export_format = "gif".to_string();
-            self.export_current(ui.ctx());
-        }
-        if ui.button("ANSI terminal").clicked() {
-            self.export_format = "ansi".to_string();
-            self.export_current(ui.ctx());
-        }
-        if ui.button("MP4 (ffmpeg)").clicked() {
-            self.export_format = "mp4".to_string();
-            self.export_current(ui.ctx());
-        }
-        if ui.button("WebM (ffmpeg)").clicked() {
-            self.export_format = "webm".to_string();
-            self.export_current(ui.ctx());
-        }
+        ui.label(egui::RichText::new("Format").size(11.0).color(TEXT_MUTED));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+            let formats = [
+                ("SVG", "svg"),
+                ("Animated SVG", "svg-animated"),
+                ("HTML", "html"),
+                ("GIF", "gif"),
+                ("ANSI", "ansi"),
+                ("MP4", "mp4"),
+                ("WebM", "webm"),
+            ];
+            for (label, fmt) in formats {
+                if pill_button(ui, label, self.export_format == fmt, false).clicked() {
+                    self.export_format = fmt.to_string();
+                    self.export_current(ui.ctx());
+                }
+            }
+        });
+        ui.label(
+            egui::RichText::new("MP4 / WebM require ffmpeg on PATH.")
+                .size(10.5)
+                .color(TEXT_MUTED),
+        );
         if !self.export_status.is_empty() {
             ui.label(
                 egui::RichText::new(&self.export_status)
                     .color(ACCENT)
-                    .small(),
+                    .size(11.0),
             );
         }
         if let Some((done, total)) = self.export_progress {
@@ -1179,144 +1511,674 @@ impl OrionApp {
         }
     }
 
-    /// Viewport: zoom/pan, split view, drag & drop, preview paint + overlay.
+    /// Viewport: ambient studio stage with an aspect-correct, beam-framed
+    /// preview card. Supports zoom (wheel), pan (drag), split view and drop.
     fn viewport(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let rect = ui.available_rect_before_wrap();
-        let response = ui.interact(
-            rect,
+        let stage = ui.available_rect_before_wrap();
+        let time = ctx.input(|i| i.time) as f32;
+        let painter = ui.painter().with_clip_rect(stage);
+
+        // Stage surface + ambient wash.
+        painter.rect(
+            stage,
+            egui::Rounding::same(18.0),
+            STAGE,
+            egui::Stroke::new(1.0_f32, BORDER),
+        );
+        paint_ambient(&painter, stage.shrink(1.0), time, 1.0);
+
+        // ---- stage toolbar (top-left info chip, top-right controls) ----
+        let chip_fill = egui::Color32::from_rgba_unmultiplied(18, 18, 18, 200);
+        let chip_stroke = egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 18),
+        );
+        let active_fill = egui::Color32::from_rgba_unmultiplied(255, 255, 255, 34);
+
+        let by = stage.top() + 14.0;
+        let mut bx = stage.right() - 14.0;
+        let gap = 6.0;
+        let (split_w, fit_w, zoom_w) = (58.0, 46.0, 52.0);
+
+        bx -= split_w;
+        let split_rect = egui::Rect::from_min_size(egui::pos2(bx, by), egui::vec2(split_w, 28.0));
+        bx -= gap + fit_w;
+        let fit_btn_rect = egui::Rect::from_min_size(egui::pos2(bx, by), egui::vec2(fit_w, 28.0));
+        bx -= gap + zoom_w;
+        let zoom_rect = egui::Rect::from_min_size(egui::pos2(bx, by), egui::vec2(zoom_w, 28.0));
+
+        painter.rect(
+            zoom_rect,
+            egui::Rounding::same(14.0),
+            chip_fill,
+            chip_stroke,
+        );
+        painter.text(
+            zoom_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            format!("{:.0}%", self.zoom * 100.0),
+            egui::FontId::monospace(10.5),
+            TEXT_SEC,
+        );
+
+        let split_resp = ui
+            .put(
+                split_rect,
+                egui::Button::new(
+                    egui::RichText::new("Split")
+                        .size(12.0)
+                        .color(if self.split_view { WHITE } else { TEXT_SEC }),
+                )
+                .fill(if self.split_view {
+                    active_fill
+                } else {
+                    chip_fill
+                })
+                .stroke(if self.split_view {
+                    egui::Stroke::new(
+                        1.0_f32,
+                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 44),
+                    )
+                } else {
+                    chip_stroke
+                })
+                .rounding(egui::Rounding::same(14.0))
+                .min_size(split_rect.size()),
+            )
+            .on_hover_text("Compare source and render");
+        if split_resp.clicked() {
+            self.split_view = !self.split_view;
+        }
+
+        let fit_resp = ui
+            .put(
+                fit_btn_rect,
+                egui::Button::new(egui::RichText::new("Fit").size(12.0).color(TEXT_SEC))
+                    .fill(chip_fill)
+                    .stroke(chip_stroke)
+                    .rounding(egui::Rounding::same(14.0))
+                    .min_size(fit_btn_rect.size()),
+            )
+            .on_hover_text("Reset zoom and pan");
+        if fit_resp.clicked() {
+            self.zoom = 1.0;
+            self.pan = egui::Vec2::ZERO;
+        }
+
+        // ---- stage interactions ----
+        let bg = ui.interact(
+            stage,
             ui.id().with("viewport"),
             egui::Sense::click_and_drag(),
         );
-
-        if response.drag_started() {
-            self.drag_start = Some(response.hover_pos().unwrap_or(rect.center()));
-            self.drag_start_pan = self.pan;
-        }
-        let drag = response.drag_delta();
-        if drag != egui::Vec2::ZERO {
-            self.pan = self.drag_start_pan + drag;
-        }
-
-        // zoom via wheel
-        if response.hovered() {
-            let scroll = ctx.input(|i| {
-                let mut s = 0.0f32;
-                for ev in &i.events {
-                    if let egui::Event::MouseWheel { delta, .. } = ev {
-                        s = delta.y;
-                    }
+        let pointer = ctx.pointer_interact_pos();
+        let over_controls = pointer.is_some_and(|p| {
+            split_rect.contains(p) || fit_btn_rect.contains(p) || zoom_rect.contains(p)
+        });
+        if !over_controls {
+            if bg.drag_started() {
+                self.drag_start = Some(pointer.unwrap_or_else(|| stage.center()));
+                self.drag_start_pan = self.pan;
+            }
+            let delta = bg.drag_delta();
+            if delta != egui::Vec2::ZERO {
+                self.pan = self.drag_start_pan + delta;
+            }
+            if pointer.is_some_and(|p| stage.contains(p)) && self.preview.is_some() {
+                let scroll = ctx.input(|i| i.smooth_scroll_delta.y);
+                if scroll != 0.0 {
+                    self.zoom = (self.zoom * (scroll * 0.0035).exp()).clamp(0.25, 8.0);
                 }
-                s
-            });
-            if scroll != 0.0 {
-                let factor = (-scroll * 0.002).exp();
-                self.zoom = (self.zoom * factor).clamp(0.25, 8.0);
-                self.set_dirty();
+                if bg.dragged() {
+                    ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                } else if bg.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::Grab);
+                }
             }
         }
 
-        let painter = ui.painter();
-        painter.rect_filled(rect, 0.0, BG);
-        painter.rect_stroke(rect, 0.0, egui::Stroke::new(1.0_f32, BORDER));
+        let content = egui::Rect::from_min_max(
+            egui::pos2(stage.left() + 32.0, stage.top() + 58.0),
+            egui::pos2(stage.right() - 32.0, stage.bottom() - 30.0),
+        );
 
-        // split view: original image on left half
-        if self.split_view {
-            if let Some(color) = &self.source_color {
-                let mid = rect.center().x;
-                let left = egui::Rect::from_min_max(rect.min, egui::pos2(mid, rect.max.y));
-                self.paint_source_blocks(painter, left, color);
-                painter.line_segment(
-                    [egui::pos2(mid, rect.top()), egui::pos2(mid, rect.bottom())],
-                    egui::Stroke::new(1.0_f32, ACCENT),
-                );
-            }
-        }
-
-        // paint preview frame
+        // ---- preview card ----
         if let Some(out) = &self.preview {
             let frame = &out.frame;
-            let draw_rect = if self.split_view {
-                egui::Rect::from_min_max(egui::pos2(rect.center().x, rect.top()), rect.max)
+            let aspect = if matches!(self.config.source, Source::Image(_)) {
+                self.source_aspect()
             } else {
-                rect
+                frame.cols.max(1) as f32 / frame.rows.max(1) as f32
             };
-            let cell_w = draw_rect.width() / frame.cols as f32;
-            let cell_h = draw_rect.height() / frame.rows as f32;
-            let origin = draw_rect.min + self.pan;
+            let base = fit_rect(content, aspect);
+            let card =
+                egui::Rect::from_center_size(base.center() + self.pan, base.size() * self.zoom);
 
-            for g in &frame.glyphs {
-                let pos = origin + egui::vec2(g.x * cell_w, g.y * cell_h) * self.zoom;
-                if !draw_rect.contains(pos) {
-                    continue;
-                }
-                let mono = egui::FontId::new(12.0, egui::FontFamily::Monospace);
-                let color = self.color_from_fg(g.level);
-                painter.text(
-                    pos,
-                    egui::Align2::CENTER_CENTER,
-                    g.ch.to_string(),
-                    mono,
-                    color,
+            // Soft shadow under the card.
+            painter.rect_filled(
+                card.translate(egui::vec2(0.0, 10.0)).expand(3.0),
+                egui::Rounding::same(20.0),
+                egui::Color32::from_black_alpha(60),
+            );
+            painter.rect_filled(
+                card,
+                egui::Rounding::same(14.0),
+                egui::Color32::from_rgb(0x0B, 0x0B, 0x0D),
+            );
+
+            let split = self.split_view && self.source_color.is_some();
+            let draw_rect = if split {
+                let mid = card.center().x;
+                let lcard = egui::Rect::from_min_max(card.min, egui::pos2(mid - 1.0, card.max.y));
+                let rcard = egui::Rect::from_min_max(egui::pos2(mid + 1.0, card.top()), card.max);
+                let clipped_l = painter.with_clip_rect(lcard);
+                clipped_l.rect_filled(
+                    lcard,
+                    egui::Rounding::same(14.0),
+                    egui::Color32::from_rgb(0x0B, 0x0B, 0x0D),
                 );
-            }
-            for d in &frame.dots {
-                let pos = origin + egui::vec2(d.x * cell_w, d.y * cell_h) * self.zoom;
-                if !draw_rect.contains(pos) {
-                    continue;
+                painter.with_clip_rect(rcard).rect_filled(
+                    rcard,
+                    egui::Rounding::same(0.0),
+                    egui::Color32::from_rgb(0x0B, 0x0B, 0x0D),
+                );
+                if let Some(color) = &self.source_color {
+                    let src = fit_rect(lcard, self.source_aspect());
+                    self.paint_source_blocks(&clipped_l, src, color);
+                    draw_tag(
+                        &clipped_l,
+                        lcard.left_top() + egui::vec2(10.0, 10.0),
+                        false,
+                        "SOURCE",
+                        TEXT_SEC,
+                    );
                 }
-                let r = (d.r * cell_w.min(cell_h) * self.zoom).max(1.0);
-                painter.circle_filled(pos, r, self.color_from_fg(d.level));
+                let right_fit = fit_rect(rcard, aspect);
+                // animated divider
+                let mut yy = card.top() + 14.0;
+                let mut i = 0;
+                while yy < card.bottom() - 14.0 {
+                    let t = i as f32 / 26.0;
+                    let col = fx::hsv((t * 0.8 - time * 0.14).rem_euclid(1.0), 0.7, 1.0);
+                    painter.line_segment(
+                        [
+                            egui::pos2(mid, yy),
+                            egui::pos2(mid, (yy + 9.0).min(card.bottom() - 14.0)),
+                        ],
+                        egui::Stroke::new(2.0_f32, col),
+                    );
+                    yy += 16.0;
+                    i += 1;
+                }
+                let handle = egui::Rect::from_center_size(card.center(), egui::vec2(34.0, 20.0));
+                painter.rect(
+                    handle,
+                    egui::Rounding::same(10.0),
+                    egui::Color32::from_rgb(0x1C, 0x1C, 0x20),
+                    egui::Stroke::new(
+                        1.0_f32,
+                        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 46),
+                    ),
+                );
+                painter.text(
+                    handle.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "◂ ▸",
+                    egui::FontId::proportional(9.0),
+                    WHITE,
+                );
+                right_fit
+            } else {
+                card
+            };
+
+            let canvas_col = egui::Color32::from_rgb(
+                self.config.bg_color[0],
+                self.config.bg_color[1],
+                self.config.bg_color[2],
+            );
+            if split {
+                painter.rect_filled(draw_rect, egui::Rounding::same(8.0), canvas_col);
+                draw_tag(
+                    &painter.with_clip_rect(draw_rect),
+                    draw_rect.right_top() + egui::vec2(-10.0, 10.0),
+                    true,
+                    "ORION",
+                    ACCENT,
+                );
+            } else {
+                painter.rect_filled(card, egui::Rounding::same(14.0), canvas_col);
+            }
+
+            let clip = draw_rect.shrink(1.0);
+            let cw = clip.width() / frame.cols.max(1) as f32;
+            let ch = clip.height() / frame.rows.max(1) as f32;
+            if cw > 0.0 && ch > 0.0 {
+                let cell = cw.min(ch);
+                let clipped = painter.with_clip_rect(clip);
+                let font_size = (ch * 1.08).min(cw * 1.7).clamp(2.5, 64.0);
+                let mono = egui::FontId::new(font_size, egui::FontFamily::Monospace);
+                for g in &frame.glyphs {
+                    if g.ch == ' ' {
+                        continue;
+                    }
+                    let pos = clip.min + egui::vec2(g.x * cw, g.y * ch);
+                    if !clip.expand(cell).contains(pos) {
+                        continue;
+                    }
+                    clipped.text(
+                        pos,
+                        egui::Align2::CENTER_CENTER,
+                        g.ch.to_string(),
+                        mono.clone(),
+                        self.color_from_fg(g.level),
+                    );
+                }
+                for d in &frame.dots {
+                    let pos = clip.min + egui::vec2(d.x * cw, d.y * ch);
+                    if !clip.expand(cell).contains(pos) {
+                        continue;
+                    }
+                    let r = (d.r * cell).max(0.4);
+                    clipped.circle_filled(pos, r, self.color_from_fg(d.level));
+                }
+            }
+
+            // Rotating border beam around the whole card.
+            paint_beam(
+                &painter,
+                card,
+                14.0,
+                time,
+                if self.dirty { 1.0 } else { 0.82 },
+            );
+
+            // Overlay: grid info chip (top-left of the stage).
+            let info = format!(
+                "grid {}x{} · {} glyphs · {} dots · {:.1} ms",
+                frame.cols, frame.rows, out.chars, out.dots, out.render_ms
+            );
+            let galley =
+                ctx.fonts(|f| f.layout_no_wrap(info, egui::FontId::monospace(10.5), TEXT_SEC));
+            let info_rect = egui::Rect::from_min_size(
+                egui::pos2(stage.left() + 14.0, stage.top() + 14.0),
+                galley.size() + egui::vec2(20.0, 11.0),
+            );
+            painter.rect(
+                info_rect,
+                egui::Rounding::same(10.0),
+                chip_fill,
+                chip_stroke,
+            );
+            painter.galley(info_rect.min + egui::vec2(10.0, 5.5), galley, TEXT_SEC);
+        }
+
+        // ---- empty drop zone ----
+        if self.preview.is_none() {
+            let zone = content.shrink(20.0);
+            paint_dashed_outline(
+                &painter,
+                zone,
+                16.0,
+                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 34),
+                6,
+                1.5,
+            );
+            let c = zone.center();
+            let orb = c - egui::vec2(0.0, 82.0);
+            paint_glow(&painter, orb, 70.0, ACCENT, 0.26);
+            painter.circle_stroke(orb, 26.0, egui::Stroke::new(1.5_f32, ACCENT));
+            painter.circle_filled(orb, 4.5, ACCENT);
+            painter.text(
+                c - egui::vec2(0.0, 6.0),
+                egui::Align2::CENTER_CENTER,
+                "Drop an image to begin",
+                egui::FontId::proportional(21.0),
+                WHITE,
+            );
+            painter.text(
+                c + egui::vec2(0.0, 22.0),
+                egui::Align2::CENTER_CENTER,
+                "PNG · JPG · WebP · BMP · GIF   —   or press ⌘O to import",
+                egui::FontId::proportional(12.5),
+                TEXT_SEC,
+            );
+            let btn_rect =
+                egui::Rect::from_center_size(c + egui::vec2(0.0, 72.0), egui::vec2(150.0, 36.0));
+            let resp = ui.put(
+                btn_rect,
+                egui::Button::new(
+                    egui::RichText::new("Import image")
+                        .size(13.0)
+                        .color(egui::Color32::from_rgb(0x12, 0x12, 0x12)),
+                )
+                .fill(egui::Color32::from_rgb(0xF2, 0xF2, 0xF2))
+                .stroke(egui::Stroke::NONE)
+                .rounding(egui::Rounding::same(18.0))
+                .min_size(btn_rect.size()),
+            );
+            if resp.clicked() {
+                self.pick_and_load();
             }
         }
 
-        // overlay: grid info
-        if let Some(out) = &self.preview {
-            let f = &out.frame;
-            let txt = format!(
-                "grid {}x{} · {} glyphs · {} dots · {:.1} ms",
-                f.cols, f.rows, out.chars, out.dots, out.render_ms
+        // ---- drag-over overlay ----
+        let hovering_files = ctx.input(|i| !i.raw.hovered_files.is_empty());
+        if hovering_files {
+            let overlay = stage.shrink(10.0);
+            painter.rect_filled(
+                overlay,
+                egui::Rounding::same(14.0),
+                egui::Color32::from_rgba_unmultiplied(0x3B, 0x82, 0xF6, 26),
             );
-            let mono = egui::FontId::new(12.0, egui::FontFamily::Monospace);
+            paint_dashed_outline(&painter, overlay, 14.0, ACCENT, 5, 2.0);
             painter.text(
-                egui::pos2(rect.left() + 8.0, rect.top() + 14.0),
-                egui::Align2::LEFT_TOP,
-                txt,
-                mono,
-                TEXT_SEC,
-            );
-        }
-
-        // drop hint
-        if self.source_image.is_none() && self.preview.is_none() {
-            let center = rect.center();
-            let body = egui::FontId::new(13.0, egui::FontFamily::Proportional);
-            painter.text(
-                center,
+                stage.center(),
                 egui::Align2::CENTER_CENTER,
-                "Drop an image here\nor use Import",
-                body,
-                TEXT_SEC,
+                "Release to import",
+                egui::FontId::proportional(22.0),
+                WHITE,
             );
         }
     }
 
+    /// Draw floating toast cards in the top-right of the window.
+    fn paint_toasts(&self, ctx: &egui::Context) {
+        if self.toasts.is_empty() {
+            return;
+        }
+        let screen = ctx.screen_rect();
+        let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("orion-toasts"));
+        let painter = ctx.layer_painter(layer);
+        let mut y = 56.0 + 66.0;
+        for toast in self.toasts.iter().rev().take(4) {
+            let remaining = toast
+                .expires_at
+                .saturating_duration_since(Instant::now())
+                .as_secs_f32();
+            let alpha = (remaining / 0.35).clamp(0.0, 1.0);
+            if alpha <= 0.0 {
+                continue;
+            }
+            let font = egui::FontId::proportional(12.5);
+            let text_color = WHITE.linear_multiply(alpha);
+            let galley = ctx.fonts(|f| f.layout_no_wrap(toast.text.clone(), font, text_color));
+            let pad = egui::vec2(14.0, 9.0);
+            let size = galley.size() + pad * 2.0;
+            let rect =
+                egui::Rect::from_min_size(egui::pos2(screen.right() - size.x - 20.0, y), size);
+            let fill =
+                egui::Color32::from_rgba_unmultiplied(0x1F, 0x1F, 0x1F, (245.0 * alpha) as u8);
+            let stroke = egui::Stroke::new(
+                1.0_f32,
+                egui::Color32::from_rgba_unmultiplied(255, 255, 255, (38.0 * alpha) as u8),
+            );
+            painter.rect(rect, egui::Rounding::same(12.0), fill, stroke);
+            // accent bullet
+            painter.circle_filled(
+                egui::pos2(rect.left() + 10.0, rect.center().y),
+                2.4,
+                ACCENT.linear_multiply(alpha),
+            );
+            painter.galley(
+                egui::pos2(rect.left() + 18.0, rect.top() + pad.y),
+                galley,
+                text_color,
+            );
+            y += size.y + 8.0;
+        }
+    }
+
     fn bottom_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(&self.status).color(TEXT_SEC));
+        ui.horizontal_centered(|ui| {
+            let (dot_rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+            let dot_col = if self.dirty {
+                ACCENT
+            } else {
+                egui::Color32::from_rgb(0x6E, 0xD6, 0x8C)
+            };
+            ui.painter().circle_filled(dot_rect.center(), 2.2, dot_col);
+            ui.label(egui::RichText::new(&self.status).size(11.5).color(TEXT_SEC));
+            if self.exporting {
+                ui.label(egui::RichText::new("exporting…").size(11.0).color(ACCENT));
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                for toast in self.toasts.iter() {
-                    ui.label(egui::RichText::new(&toast.text).color(ACCENT).small());
-                }
-                if self.exporting {
-                    ui.label(egui::RichText::new("exporting…").color(ACCENT).small());
-                }
                 ui.label(
                     egui::RichText::new(concat!("ORION v", env!("CARGO_PKG_VERSION")))
-                        .color(TEXT_SEC)
-                        .small(),
+                        .size(10.5)
+                        .color(TEXT_MUTED),
                 );
+                let src = if self.source_image.is_some() {
+                    "image source"
+                } else {
+                    "procedural source"
+                };
+                ui.label(egui::RichText::new(src).size(10.5).color(TEXT_MUTED));
             });
         });
+    }
+}
+
+/// Pill-shaped button used in the top bar, panels and preset list.
+fn pill_button(ui: &mut egui::Ui, label: &str, active: bool, primary: bool) -> egui::Response {
+    let font = egui::FontId::proportional(13.0);
+    let probe = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font.clone(), WHITE);
+    let size = egui::vec2((probe.size().x + 26.0).max(44.0), 32.0);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let hovered = response.hovered();
+    let p = ui.painter();
+    if primary {
+        let fill = if hovered {
+            egui::Color32::from_rgb(0xFF, 0xFF, 0xFF)
+        } else {
+            egui::Color32::from_rgb(0xF0, 0xF0, 0xF0)
+        };
+        p.rect_filled(rect, egui::Rounding::same(16.0), fill);
+        p.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            font,
+            egui::Color32::from_rgb(0x12, 0x12, 0x12),
+        );
+    } else {
+        let fill = if active {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 28)
+        } else if hovered {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+        } else {
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 6)
+        };
+        let stroke = if active {
+            egui::Stroke::new(
+                1.0_f32,
+                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 32),
+            )
+        } else {
+            egui::Stroke::new(
+                1.0_f32,
+                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 10),
+            )
+        };
+        p.rect(rect, egui::Rounding::same(16.0), fill, stroke);
+        let col = if active || hovered {
+            WHITE
+        } else {
+            egui::Color32::from_rgb(0xD2, 0xD2, 0xD2)
+        };
+        p.text(rect.center(), egui::Align2::CENTER_CENTER, label, font, col);
+    }
+    response
+}
+
+/// Small monospace stat pill.
+fn chip(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    let font = egui::FontId::monospace(10.5);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font, TEXT_SEC);
+    let size = galley.size() + egui::vec2(18.0, 9.0);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter().rect(
+        rect,
+        egui::Rounding::same(20.0),
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 7),
+        egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 10),
+        ),
+    );
+    ui.painter()
+        .galley(rect.min + egui::vec2(9.0, 4.5), galley, TEXT_SEC);
+    resp
+}
+
+/// Studio accordion section: custom header (chevron, title, index) + body.
+fn section(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    index: &str,
+    title: &str,
+    default_open: bool,
+    add_body: impl FnOnce(&mut egui::Ui),
+) {
+    let id = ui.make_persistent_id(id_salt);
+    let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(
+        ui.ctx(),
+        id,
+        default_open,
+    );
+    let open = state.is_open();
+    let width = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 30.0), egui::Sense::click());
+    let hovered = resp.hovered();
+    let p = ui.painter();
+    if hovered {
+        p.rect_filled(
+            rect,
+            egui::Rounding::same(8.0),
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 7),
+        );
+    }
+    // chevron
+    let c = egui::pos2(rect.left() + 10.0, rect.center().y);
+    let col = if open || hovered { WHITE } else { TEXT_SEC };
+    let s = 3.6;
+    if open {
+        p.line_segment(
+            [c + egui::vec2(-s, -s * 0.5), c + egui::vec2(0.0, s * 0.6)],
+            egui::Stroke::new(1.5_f32, col),
+        );
+        p.line_segment(
+            [c + egui::vec2(0.0, s * 0.6), c + egui::vec2(s, -s * 0.5)],
+            egui::Stroke::new(1.5_f32, col),
+        );
+    } else {
+        p.line_segment(
+            [c + egui::vec2(-s * 0.5, -s), c + egui::vec2(s * 0.6, 0.0)],
+            egui::Stroke::new(1.5_f32, col),
+        );
+        p.line_segment(
+            [c + egui::vec2(s * 0.6, 0.0), c + egui::vec2(-s * 0.5, s)],
+            egui::Stroke::new(1.5_f32, col),
+        );
+    }
+    p.text(
+        rect.left_center() + egui::vec2(24.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        title,
+        egui::FontId::proportional(13.0),
+        col,
+    );
+    p.text(
+        rect.right_center() - egui::vec2(6.0, 0.0),
+        egui::Align2::RIGHT_CENTER,
+        index,
+        egui::FontId::monospace(9.5),
+        TEXT_MUTED,
+    );
+    if resp.clicked() {
+        state.toggle(ui);
+    }
+    state.show_body_unindented(ui, |ui| {
+        ui.add_space(6.0);
+        ui.spacing_mut().item_spacing.y = 7.0;
+        add_body(ui);
+        ui.add_space(8.0);
+    });
+    // hairline separator
+    let r = ui.available_rect_before_wrap();
+    ui.painter().line_segment(
+        [r.left_top(), egui::pos2(r.right(), r.top())],
+        egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 8),
+        ),
+    );
+    ui.add_space(5.0);
+}
+
+/// Fit a rectangle of the given aspect ratio inside `area`, centered.
+fn fit_rect(area: egui::Rect, aspect: f32) -> egui::Rect {
+    if !aspect.is_finite() || aspect <= 0.0 || area.width() <= 0.0 || area.height() <= 0.0 {
+        return area;
+    }
+    let area_aspect = area.width() / area.height();
+    let size = if area_aspect > aspect {
+        egui::vec2(area.height() * aspect, area.height())
+    } else {
+        egui::vec2(area.width(), area.width() / aspect)
+    };
+    egui::Rect::from_center_size(area.center(), size)
+}
+
+/// Tiny floating label tag drawn inside the preview card.
+fn draw_tag(
+    painter: &egui::Painter,
+    corner: egui::Pos2,
+    right_aligned: bool,
+    text: &str,
+    color: egui::Color32,
+) {
+    let galley = painter.layout_no_wrap(text.to_string(), egui::FontId::monospace(9.5), color);
+    let size = galley.size() + egui::vec2(14.0, 8.0);
+    let rect = if right_aligned {
+        egui::Rect::from_min_size(egui::pos2(corner.x - size.x, corner.y), size)
+    } else {
+        egui::Rect::from_min_size(corner, size)
+    };
+    painter.rect(
+        rect,
+        egui::Rounding::same(8.0),
+        egui::Color32::from_rgba_unmultiplied(10, 10, 12, 175),
+        egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 22),
+        ),
+    );
+    painter.galley(rect.min + egui::vec2(7.0, 4.0), galley, color);
+}
+
+fn style_label(style: Style) -> &'static str {
+    match style {
+        Style::Ascii => "Classic ASCII",
+        Style::Halftone => "Halftone",
+        Style::Dither => "Dither",
+        Style::DotGridWarp => "Dot-Grid Warp",
+        Style::Braille => "Braille",
+        Style::LineArt => "Line Art",
+        Style::DotMatrixText => "Dot-Matrix Text",
+    }
+}
+
+fn charset_label(cs: orion_core::config::CharSet) -> &'static str {
+    match cs {
+        orion_core::config::CharSet::Standard => "Standard",
+        orion_core::config::CharSet::Dense => "Dense",
+        orion_core::config::CharSet::Braille => "Braille",
+        orion_core::config::CharSet::DotMatrix => "Dot-Matrix",
     }
 }
 
