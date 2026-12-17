@@ -6,6 +6,7 @@
   <strong>Offline generative-art studio.</strong> Turn images into ASCII, halftone,
   dither, dot-matrix, Braille, line-art and dot-grid warps with a real-time
   preview, then export to SVG, HTML, GIF, ANSI, MP4 or WebM and save your own presets.
+  The studio UI follows the quiet, near-black libraries.dev aesthetic.
 </p>
 
 <p align="center">
@@ -107,7 +108,8 @@ assets/demo/ascii.txt
 | Layer | Technology | Role |
 |-------|------------|------|
 | Language | Rust 2021 | Three-crate workspace, no `unwrap()`/`expect()` in production |
-| UI | `egui` / `eframe` 0.29 | Dark editorial theme, panels, drag & drop, splash, viewport |
+| UI | `egui` / `eframe` 0.29 | libraries.dev-style dark theme, panels, drag & drop, splash, viewport |
+| Fonts | Inter + Roboto Mono (embedded) | Display/body and monospace labels, SIL OFL 1.1 |
 | Dialogs | `rfd` 0.13 | Native open/save file dialogs |
 | Data | `serde` + `serde_json` | Serializable config and JSON presets |
 | Imaging | `image` 0.25 | Decode/encode and rasterization |
@@ -128,6 +130,7 @@ ORION/
 ├── assets/
 │   ├── brand/                  # orion.webp (dot-matrix logo)
 │   ├── demo/                   # README renders (SVG/GIF/TXT)
+│   ├── fonts/                  # Inter + Roboto Mono TTFs and OFL licenses
 │   ├── icons/                  # ORION_BG.webp, orion-icon.png, AppIcon.icns
 │   └── presets/                # 5 ready-to-load JSON presets
 ├── crates/
@@ -143,7 +146,8 @@ ORION/
 │   ├── orion-app/              # eframe/egui studio
 │   │   ├── main.rs             #   entry point, window icon, minimum size
 │   │   ├── lib.rs              #   splash, presets, export, worker, viewport, shortcuts
-│   │   └── theme.rs            #   palette (#0A0A0C / #9AD4FF)
+│   │   ├── fx.rs               #   vertex-colored mesh glows, comet beam, dashed outlines
+│   │   └── theme.rs            #   libraries.dev tokens (#121212 / #181818 / #131313 / #0071fc)
 │   └── orion-export/           # exporters
 │       ├── lib.rs              #   SVG static/animated, HTML/JS, GIF89a+LZW, ANSI,
 │       │                       #   ffmpeg MP4/WebM, frame_to_rgb rasterizer
@@ -161,10 +165,29 @@ ORION/
   7 styles, deterministic procedural warp (seeded), custom 3D math, and a pipeline
   with a `CancelToken` (`AtomicBool`) to cancel in-flight renders. `Config`
   serializes to JSON without `source`/`filter` (defaulted on load).
-- **`orion-app`** — dot-matrix splash with fade (~2 s), top bar (Import / Presets /
-  Export, FPS and ms/frame), 9-section accordion sidebar, viewport with zoom/pan/
-  split, drag & drop, toasts, bottom status bar and version. Rendering runs on a
-  worker thread (`crossbeam-channel`); sliders debounce ~50 ms.
+- **`orion-app`** — constellation-mark splash with fade (~2 s), top bar (Import /
+  Presets / blue Export CTA), 9-section accordion sidebar, viewport card with
+  zoom/pan/split, drag & drop, toasts, bottom status bar and version. The card uses
+  a `#181818` shell (radius 24), a `#131313` inset stage (radius 14) and a thin
+  blue-white comet beam. Rendering runs on a worker thread (`crossbeam-channel`);
+  sliders debounce ~50 ms. Glyphs are shaped once per preview/resize and cached.
+
+### Rendering budget
+
+The UI is built to stay quiet when you are not using it:
+
+- The theme is installed once at startup; there is no per-frame theme apply.
+- The render worker wakes the UI only when a fresh frame is ready.
+- An idle or unfocused window requests zero repaints. The border beam animates
+  at a capped 24 fps only while the pointer is over the viewport and the window
+  is focused. Splash animates for its ~2 s lifetime, then stops.
+- Glows and the beam are single vertex-colored triangle meshes, not stacks of
+  translucent circles or thousands of grid strokes.
+- The preview caches laid-out galleys and dot positions; split view samples one
+  uploaded source texture.
+- Local Apple Silicon measurement (debug build): GPU device utilization dropped
+  from 83–89% in v0.3.0 to about 16% while hovering the viewport at 24 fps and
+  to 0–1% idle, with the process at ~0% CPU when idle.
 - **`orion-export`** — static and animated SVG (SMIL), interactive HTML/JS
   (cursor-reactive), truecolor ANSI, GIF89a with LZW (64-color palette, infinite
   loop, scalable), `ffmpeg` wrapper for MP4/WebM, and a `frame_to_rgb` rasterizer.
@@ -221,6 +244,7 @@ cargo build --release           # opt-level 3, LTO fat, 1 codegen-unit,
 - [x] Real export with native dialog + JSON presets (load/apply/save)
 - [x] Dot-matrix splash + brand logo + app icon + `.icns`
 - [x] Downloadable macOS `.app` + CI + MIT LICENSE
+- [x] v0.4.0: libraries.dev-style studio and on-demand GPU/repaint optimizations
 - [ ] Video and webcam sources
 - [ ] Signing/notarization for warning-free distribution
 - [ ] Windows/Linux builds
@@ -229,6 +253,8 @@ cargo build --release           # opt-level 3, LTO fat, 1 codegen-unit,
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+MIT — see [`LICENSE`](LICENSE). Bundled fonts are under the SIL Open Font
+License 1.1 (`assets/fonts/*-OFL.txt`).
 
-Built with Rust, egui and dark editorial energy.
+Built with Rust, egui and dark editorial energy. Interface inspired by
+[libraries.dev](https://libraries.dev/).

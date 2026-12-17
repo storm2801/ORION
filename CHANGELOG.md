@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.4.0 — 2026-12-16
+
+### Changed
+- Restyled the studio to match libraries.dev more closely: near-black `#121212` canvas, `#181818` cards (radius 24) with `#131313` inset stages (radius 14), translucent hairline rings, and `#0071fc` as the single blue accent.
+- Bundled Inter (regular/medium/semibold) and Roboto Mono (regular/medium) under SIL OFL 1.1 for clean display, UI and monospace typography.
+- Export is now the blue primary CTA; pills are taller (34 px) with medium-weight labels. The `LIVE` badge is a subtle blue tint.
+- Replaced the full-perimeter rainbow border beam with a restrained blue-white comet beam with a faint halo.
+- Reduced the stage ambient wash to a barely-there blue glow; removed the old ambient blobs and wireframe grid painting.
+- Splash simplified to a quiet black canvas with the constellation mark, wordmark and thin progress line.
+
+### Performance
+- Theme is installed once; removed per-frame `apply_theme` and continuous repaint loops. Idle or unfocused windows now request zero repaints.
+- Border beam animates at a capped 24 fps only while the pointer is over the viewport and the window is focused. Rendering from the worker wakes the UI only when a result is ready; slider debounce and toast fade-outs schedule precise repaints.
+- Glows and the border beam are drawn as vertex-colored triangle meshes instead of stacked translucent circles or hundreds of line segments.
+- Preview glyphs are shaped once per preview/grid/size change and cached as galleys plus dot positions; split-view source is uploaded as one texture instead of per-block rect painting.
+- Replaced the arbitrary line-grid stage with flat surfaces and single-mesh effects.
+- Local Apple Silicon debug measurement: GPU device utilization fell from 83–89% (v0.3.0) to ~16% during hover animation and 0–1% idle; idle process CPU ~0%.
+- App version bumped to `0.4.0`.
+
 ## v0.3.0 — 2026-12-16
 
 ### Changed
